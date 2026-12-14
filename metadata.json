@@ -1,0 +1,6 @@
+{
+  "name": "轻账本",
+  "description": "简洁优雅的个人收支记账与预算管理应用，支持分类统计、趋势图表与云端同步。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

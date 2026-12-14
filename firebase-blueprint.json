@@ -1,0 +1,188 @@
+{
+  "entities": {
+    "Transaction": {
+      "title": "Transaction",
+      "description": "A single personal income, expense, or account transfer entry belonging to a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner Firebase UID."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["EXPENSE", "INCOME", "TRANSFER"],
+          "description": "Whether the transaction is an expense, income, or transfer between accounts."
+        },
+        "amountCents": {
+          "type": "integer",
+          "description": "Positive monetary amount stored in cents (fen)."
+        },
+        "categoryId": {
+          "type": "string",
+          "description": "Category identifier (built-in or custom category ID)."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional user memo describing the transaction, max 120 characters."
+        },
+        "accountName": {
+          "type": "string",
+          "description": "Primary or source payment account label."
+        },
+        "toAccountName": {
+          "type": "string",
+          "description": "Optional destination account label used for TRANSFER records."
+        },
+        "occurredAtMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds representing when the transaction occurred."
+        },
+        "yearMonth": {
+          "type": "string",
+          "description": "Year-month bucket formatted as YYYY-MM."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "type",
+        "amountCents",
+        "categoryId",
+        "note",
+        "accountName",
+        "occurredAtMillis",
+        "yearMonth",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MonthlyBudget": {
+      "title": "MonthlyBudget",
+      "description": "Monthly overall spending budget limit for a YYYY-MM period.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "yearMonth": { "type": "string" },
+        "limitCents": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "yearMonth", "limitCents", "createdAt", "updatedAt"]
+    },
+    "CategoryBudget": {
+      "title": "CategoryBudget",
+      "description": "Per-category monthly spending budget limit.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "yearMonth": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "limitCents": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "yearMonth", "categoryId", "limitCents", "createdAt", "updatedAt"]
+    },
+    "CustomCategory": {
+      "title": "CustomCategory",
+      "description": "User-defined expense or income category with custom icon and tint color.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["EXPENSE", "INCOME"] },
+        "iconKey": { "type": "string" },
+        "colorHex": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "type", "iconKey", "colorHex", "createdAt", "updatedAt"]
+    },
+    "Account": {
+      "title": "Account",
+      "description": "User financial account or wallet with initial balance and type.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "accountType": { "type": "string", "enum": ["CASH", "BANK", "EWALLET", "CREDIT", "INVEST"] },
+        "initialBalanceCents": { "type": "integer" },
+        "colorHex": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "accountType", "initialBalanceCents", "colorHex", "createdAt", "updatedAt"]
+    },
+    "RecurringRule": {
+      "title": "RecurringRule",
+      "description": "Fixed recurring income or expense schedule (monthly or weekly).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string", "enum": ["EXPENSE", "INCOME"] },
+        "amountCents": { "type": "integer" },
+        "categoryId": { "type": "string" },
+        "accountName": { "type": "string" },
+        "note": { "type": "string" },
+        "frequency": { "type": "string", "enum": ["MONTHLY", "WEEKLY"] },
+        "dayOfPeriod": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "lastPostedPeriod": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "type",
+        "amountCents",
+        "categoryId",
+        "accountName",
+        "note",
+        "frequency",
+        "dayOfPeriod",
+        "active",
+        "lastPostedPeriod",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "User-isolated personal bookkeeping transactions."
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/MonthlyBudget" },
+      "description": "User-isolated overall monthly spending budgets keyed by YYYY-MM."
+    },
+    "/users/{userId}/category_budgets/{budgetDocId}": {
+      "schema": { "$ref": "#/entities/CategoryBudget" },
+      "description": "User-isolated per-category monthly spending budgets keyed by YYYY-MM_categoryId."
+    },
+    "/users/{userId}/custom_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/CustomCategory" },
+      "description": "User-isolated custom expense and income categories."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/Account" },
+      "description": "User-isolated wallets and financial accounts with starting balances."
+    },
+    "/users/{userId}/recurring_rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/RecurringRule" },
+      "description": "User-isolated recurring fixed bills and income schedules."
+    }
+  }
+}

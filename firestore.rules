@@ -1,0 +1,271 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidYearMonth(ym) {
+      return ym is string && ym.size() == 7 && ym.matches('^[0-9]{4}-[0-9]{2}$');
+    }
+
+    function isValidColorHex(hex) {
+      return hex is string && hex.size() == 7 && hex.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'type', 'amountCents', 'categoryId', 'note',
+               'accountName', 'occurredAtMillis', 'yearMonth', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'type', 'amountCents', 'categoryId', 'note',
+               'accountName', 'toAccountName', 'occurredAtMillis', 'yearMonth', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == userId && data.userId == request.auth.uid &&
+             data.type is string && data.type.size() <= 16 &&
+             (data.type == 'EXPENSE' || data.type == 'INCOME' || data.type == 'TRANSFER') &&
+             data.amountCents is int && data.amountCents > 0 && data.amountCents <= 100000000000 &&
+             data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 40 &&
+             data.note is string && data.note.size() <= 120 &&
+             data.accountName is string && data.accountName.size() >= 1 && data.accountName.size() <= 30 &&
+             (!('toAccountName' in data) || (data.toAccountName is string && data.toAccountName.size() >= 1 && data.toAccountName.size() <= 30)) &&
+             data.occurredAtMillis is int &&
+             data.occurredAtMillis >= 946684800000 && data.occurredAtMillis <= 4102444800000 &&
+             isValidYearMonth(data.yearMonth) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBudget(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'yearMonth', 'limitCents', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'yearMonth', 'limitCents', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == userId && data.userId == request.auth.uid &&
+             isValidYearMonth(data.yearMonth) &&
+             data.limitCents is int && data.limitCents > 0 && data.limitCents <= 100000000000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCategoryBudget(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'yearMonth', 'categoryId', 'limitCents', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'yearMonth', 'categoryId', 'limitCents', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == userId && data.userId == request.auth.uid &&
+             isValidYearMonth(data.yearMonth) &&
+             data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 40 &&
+             data.limitCents is int && data.limitCents > 0 && data.limitCents <= 100000000000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCustomCategory(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'name', 'type', 'iconKey', 'colorHex', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'name', 'type', 'iconKey', 'colorHex', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == userId && data.userId == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 20 &&
+             data.type is string && data.type.size() <= 16 &&
+             (data.type == 'EXPENSE' || data.type == 'INCOME') &&
+             data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 32 &&
+             isValidColorHex(data.colorHex) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAccount(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'name', 'accountType', 'initialBalanceCents', 'colorHex', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'name', 'accountType', 'initialBalanceCents', 'colorHex', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == userId && data.userId == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 30 &&
+             data.accountType is string && data.accountType.size() <= 16 &&
+             (data.accountType == 'CASH' || data.accountType == 'BANK' ||
+              data.accountType == 'EWALLET' || data.accountType == 'CREDIT' ||
+              data.accountType == 'INVEST') &&
+             data.initialBalanceCents is int &&
+             data.initialBalanceCents >= -100000000000 && data.initialBalanceCents <= 100000000000 &&
+             isValidColorHex(data.colorHex) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRecurringRule(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'title', 'type', 'amountCents', 'categoryId', 'accountName',
+               'note', 'frequency', 'dayOfPeriod', 'active', 'lastPostedPeriod',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'title', 'type', 'amountCents', 'categoryId', 'accountName',
+               'note', 'frequency', 'dayOfPeriod', 'active', 'lastPostedPeriod',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == userId && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 40 &&
+             data.type is string && data.type.size() <= 16 &&
+             (data.type == 'EXPENSE' || data.type == 'INCOME') &&
+             data.amountCents is int && data.amountCents > 0 && data.amountCents <= 100000000000 &&
+             data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 40 &&
+             data.accountName is string && data.accountName.size() >= 1 && data.accountName.size() <= 30 &&
+             data.note is string && data.note.size() <= 120 &&
+             data.frequency is string && data.frequency.size() <= 16 &&
+             (data.frequency == 'MONTHLY' || data.frequency == 'WEEKLY') &&
+             data.dayOfPeriod is int &&
+             ((data.frequency == 'MONTHLY' && data.dayOfPeriod >= 1 && data.dayOfPeriod <= 31) ||
+              (data.frequency == 'WEEKLY' && data.dayOfPeriod >= 1 && data.dayOfPeriod <= 7)) &&
+             data.active is bool &&
+             data.lastPostedPeriod is string && data.lastPostedPeriod.size() <= 16 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/transactions/{transactionId} {
+      allow get: if isOwner(userId) && isValidId(transactionId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(transactionId) &&
+                       isValidTransaction(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(transactionId) &&
+                       isValidTransaction(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'type', 'amountCents', 'categoryId', 'note',
+                         'accountName', 'toAccountName', 'occurredAtMillis', 'yearMonth', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(transactionId);
+    }
+
+    match /users/{userId}/budgets/{budgetId} {
+      allow get: if isOwner(userId) && isValidId(budgetId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(budgetId) &&
+                       isValidBudget(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(budgetId) &&
+                       isValidBudget(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().yearMonth == existing().yearMonth &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'limitCents', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(budgetId);
+    }
+
+    match /users/{userId}/category_budgets/{budgetDocId} {
+      allow get: if isOwner(userId) && isValidId(budgetDocId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(budgetDocId) &&
+                       isValidCategoryBudget(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(budgetDocId) &&
+                       isValidCategoryBudget(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().yearMonth == existing().yearMonth &&
+                       incoming().categoryId == existing().categoryId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'limitCents', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(budgetDocId);
+    }
+
+    match /users/{userId}/custom_categories/{categoryId} {
+      allow get: if isOwner(userId) && isValidId(categoryId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(categoryId) &&
+                       isValidCustomCategory(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(categoryId) &&
+                       isValidCustomCategory(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().type == existing().type &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'iconKey', 'colorHex', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(categoryId);
+    }
+
+    match /users/{userId}/accounts/{accountId} {
+      allow get: if isOwner(userId) && isValidId(accountId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(accountId) &&
+                       isValidAccount(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(accountId) &&
+                       isValidAccount(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'accountType', 'initialBalanceCents', 'colorHex', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(accountId);
+    }
+
+    match /users/{userId}/recurring_rules/{ruleId} {
+      allow get: if isOwner(userId) && isValidId(ruleId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(ruleId) &&
+                       isValidRecurringRule(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(ruleId) &&
+                       isValidRecurringRule(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'type', 'amountCents', 'categoryId', 'accountName',
+                         'note', 'frequency', 'dayOfPeriod', 'active', 'lastPostedPeriod', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(ruleId);
+    }
+  }
+}
