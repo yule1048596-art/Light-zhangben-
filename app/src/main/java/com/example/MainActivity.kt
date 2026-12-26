@@ -3,40 +3,37 @@ package com.example
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.auth.authStateFlow
+import com.example.data.local.LocalUserProfile
+import com.example.data.local.UserPreferencesRepository
 import com.example.ui.MainAppShell
-import com.example.ui.auth.AuthScreen
-import com.example.ui.theme.MyApplicationTheme
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
+import com.example.ui.theme.QingLedgerTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import ui.feice.mochi.icons.MochiLucide
+import ui.feice.mochi.utils.mochiEnableEdgeToEdge
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        mochiEnableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val prefsRepo = UserPreferencesRepository(applicationContext)
         setContent {
-            MyApplicationTheme {
-                AppContent()
+            LaunchedEffect(Unit) {
+                withContext(Dispatchers.IO) {
+                    MochiLucide.preload(applicationContext)
+                }
             }
-        }
-    }
-}
-
-@Composable
-fun AppContent(auth: FirebaseAuth = Firebase.auth) {
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { /* AuthStateListener updates currentUser reactively */ })
-    } else {
-        key(user.uid) {
-            MainAppShell(currentUser = user)
+            val profile by prefsRepo.profileFlow.collectAsStateWithLifecycle(initialValue = LocalUserProfile())
+            QingLedgerTheme(
+                themeMode = profile.themeMode,
+                pureBlackDark = profile.pureBlackDark,
+                liquidGlass = profile.liquidGlass,
+            ) {
+                MainAppShell()
+            }
         }
     }
 }

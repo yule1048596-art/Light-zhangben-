@@ -19,7 +19,9 @@ import com.example.data.RecurringFrequency
 import com.example.data.RecurringRuleRecord
 import com.example.data.TransactionRecord
 import com.example.data.TransactionType
-import com.google.firebase.firestore.FirebaseFirestoreException
+import com.example.data.local.LocalUserProfile
+import com.example.data.local.ThemeMode
+import com.example.data.local.UserProfileStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -163,7 +165,7 @@ private data class ExtendedDataBundle(
 class LedgerViewModel(
     private val repository: LedgerRepository,
     private val extendedRepository: LedgerExtendedRepository,
-    private val currentUserId: String,
+    private val userProfileStore: UserProfileStore,
 ) : ViewModel() {
 
     private val _selectedMonth = MutableStateFlow(LedgerDateUtils.currentYearMonth())
@@ -179,16 +181,18 @@ class LedgerViewModel(
     private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 6)
     val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
 
+    val userProfile: StateFlow<LocalUserProfile> = userProfileStore.profileFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = LocalUserProfile(),
+    )
+
     private fun <T> Flow<List<T>>.toSafeDataState(label: String): StateFlow<DataLoadState<List<T>>> =
         this.map<List<T>, DataLoadState<List<T>>> { DataLoadState.Success(it) }
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing $label", rootError)
-                emit(DataLoadState.Error(rootError.localizedMessage ?: "无法加载$label"))
+                if (error is CancellationException) throw error
+                Log.w(TAG, "Error observing $label", error)
+                emit(DataLoadState.Error(error.localizedMessage ?: "无法加载$label"))
             }
             .stateIn(
                 scope = viewModelScope,
@@ -196,12 +200,12 @@ class LedgerViewModel(
                 initialValue = DataLoadState.Loading,
             )
 
-    private val transactionsState = repository.observeTransactions(currentUserId).toSafeDataState("账单记录")
-    private val budgetsState = repository.observeBudgets(currentUserId).toSafeDataState("月度预算")
-    private val categoryBudgetsState = extendedRepository.observeCategoryBudgets(currentUserId).toSafeDataState("分类预算")
-    private val customCategoriesState = extendedRepository.observeCustomCategories(currentUserId).toSafeDataState("自定义分类")
-    private val accountsState = extendedRepository.observeAccounts(currentUserId).toSafeDataState("账户列表")
-    private val recurringRulesState = extendedRepository.observeRecurringRules(currentUserId).toSafeDataState("周期账单")
+    private val transactionsState = repository.observeTransactions().toSafeDataState("账单记录")
+    private val budgetsState = repository.observeBudgets().toSafeDataState("月度预算")
+    private val categoryBudgetsState = extendedRepository.observeCategoryBudgets().toSafeDataState("分类预算")
+    private val customCategoriesState = extendedRepository.observeCustomCategories().toSafeDataState("自定义分类")
+    private val accountsState = extendedRepository.observeAccounts().toSafeDataState("账户列表")
+    private val recurringRulesState = extendedRepository.observeRecurringRules().toSafeDataState("周期账单")
 
     private val filterInputsFlow: Flow<FilterInputs> = combine(
         _selectedMonth,
@@ -635,6 +639,7 @@ class LedgerViewModel(
             }
             _isSaving.value = false
             result.onSuccess {
+                userProfileStore.updateLastUsedAccount(accountName)
                 _selectedMonth.value = LedgerDateUtils.yearMonthFromMillis(occurredAtMillis)
                 _selectedCalendarDayKey.value = LedgerDateUtils.dayKey(occurredAtMillis)
                 _snackbarEvents.tryEmit(if (existingId.isNullOrBlank()) "已保存一笔记录" else "已更新账单记录")
@@ -821,22 +826,17 @@ class LedgerViewModel(
     fun postRecurringRuleNow(rule: RecurringRuleRecord) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
-            val noteText = rule.note.ifBlank { "[固定账单] ${rule.title}" }
-            val addRes = repository.addTransaction(
-                type = rule.resolvedType(),
-                amountCents = rule.amountCents,
-                categoryId = rule.categoryId,
-                note = noteText,
-                accountName = rule.accountName,
-                occurredAtMillis = now,
-            )
-            if (addRes.isSuccess) {
-                val periodKey = LedgerDateUtils.currentPeriodKey(rule.resolvedFrequency())
-                extendedRepository.markRecurringRulePosted(rule.id, periodKey)
-                _snackbarEvents.tryEmit("「${rule.title}」已入账")
-            } else {
-                _snackbarEvents.tryEmit(addRes.exceptionOrNull()?.localizedMessage ?: "入账失败")
-            }
+            repository.postRecurringRule(rule, now)
+                .onSuccess { posted ->
+                    if (posted) {
+                        _snackbarEvents.tryEmit("「${rule.title}」已入账")
+                    } else {
+                        _snackbarEvents.tryEmit("「${rule.title}」本期已入账")
+                    }
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(err.localizedMessage ?: "入账失败")
+                }
         }
     }
 
@@ -847,24 +847,91 @@ class LedgerViewModel(
             var posted = 0
             val now = System.currentTimeMillis()
             for (rule in due) {
-                val noteText = rule.note.ifBlank { "[固定账单] ${rule.title}" }
-                val res = repository.addTransaction(
-                    type = rule.resolvedType(),
-                    amountCents = rule.amountCents,
-                    categoryId = rule.categoryId,
-                    note = noteText,
-                    accountName = rule.accountName,
-                    occurredAtMillis = now,
-                )
-                if (res.isSuccess) {
-                    val periodKey = LedgerDateUtils.currentPeriodKey(rule.resolvedFrequency())
-                    extendedRepository.markRecurringRulePosted(rule.id, periodKey)
+                val res = repository.postRecurringRule(rule, now)
+                if (res.getOrDefault(false)) {
                     posted++
                 }
             }
             if (posted > 0) {
                 _snackbarEvents.tryEmit("已一键入账 $posted 笔周期账单")
             }
+        }
+    }
+
+    fun updateUserProfile(displayName: String, subtitle: String, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            try {
+                userProfileStore.updateProfile(displayName, subtitle)
+                _snackbarEvents.tryEmit("账本信息已更新")
+                onComplete()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarEvents.tryEmit(e.localizedMessage ?: "保存失败")
+            }
+        }
+    }
+
+    fun updateThemeMode(mode: ThemeMode) {
+        viewModelScope.launch {
+            try {
+                userProfileStore.updateThemeMode(mode)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarEvents.tryEmit(e.localizedMessage ?: "外观切换失败")
+            }
+        }
+    }
+
+    fun updatePureBlackDark(enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                userProfileStore.updatePureBlackDark(enabled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarEvents.tryEmit(e.localizedMessage ?: "画布模式切换失败")
+            }
+        }
+    }
+
+    fun updateLiquidGlass(enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                userProfileStore.updateLiquidGlass(enabled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarEvents.tryEmit(e.localizedMessage ?: "材质切换失败")
+            }
+        }
+    }
+
+    fun restoreTransaction(record: TransactionRecord) {
+        saveTransaction(
+            existingId = null,
+            type = record.resolvedType(),
+            amountCents = record.amountCents,
+            categoryId = record.categoryId,
+            note = record.note,
+            accountName = record.accountName,
+            occurredAtMillis = record.occurredAtMillis,
+            toAccountName = record.toAccountName,
+            onComplete = {},
+        )
+    }
+
+    fun clearAllLocalData(onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.clearAllData()
+                .onSuccess {
+                    _snackbarEvents.tryEmit("已清空所有本地账本数据")
+                    onComplete()
+                }
+                .onFailure { err ->
+                    _snackbarEvents.tryEmit(err.localizedMessage ?: "清空失败")
+                }
         }
     }
 

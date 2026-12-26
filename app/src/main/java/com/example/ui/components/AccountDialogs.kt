@@ -1,46 +1,21 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -54,212 +29,123 @@ import com.example.data.RecurringFrequency
 import com.example.data.RecurringRuleRecord
 import com.example.data.TransactionType
 import com.example.ui.AccountSummary
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiChipGroup
+import ui.feice.mochi.basic.MochiListTextFieldRow
+import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSheetState
+import ui.feice.mochi.effect.mask.mochiScrollFadeMask
+import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.list.MochiListSectionHeader
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccountEditorDialog(
+    state: MochiSheetState,
     editingAccount: AccountSummary?,
     onDismiss: () -> Unit,
-    onSave: (
-        existingDocId: String?,
-        name: String,
-        accountType: AccountType,
-        initialBalanceCents: Long,
-        colorHex: String,
-    ) -> Unit,
+    onSave: (String?, String, AccountType, Long, String) -> Unit,
     onDelete: ((String) -> Unit)? = null,
 ) {
     var name by remember(editingAccount) { mutableStateOf(editingAccount?.name ?: "") }
-    var accountType by remember(editingAccount) {
-        mutableStateOf(editingAccount?.accountType ?: AccountType.EWALLET)
-    }
+    var accountType by remember(editingAccount) { mutableStateOf(editingAccount?.accountType ?: AccountType.EWALLET) }
     var balanceInput by remember(editingAccount) {
         mutableStateOf(
-            if (editingAccount != null) {
+            if (editingAccount != null && editingAccount.initialBalanceCents != 0L) {
                 LedgerFormatters.formatCompactYuan(editingAccount.initialBalanceCents).replace(",", "")
-            } else {
-                "0"
-            }
+            } else ""
         )
     }
-    var colorHex by remember(editingAccount) {
-        mutableStateOf(editingAccount?.colorHex ?: LedgerCatalog.customColorHexPalette.first())
-    }
+    val colorHex = editingAccount?.colorHex ?: LedgerCatalog.customColorHexPalette.first()
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     val isDefaultBuiltIn = editingAccount?.docId?.startsWith("default_") == true
+    val canDelete = editingAccount != null && editingAccount.persisted && !isDefaultBuiltIn && onDelete != null
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Text(
-                text = if (editingAccount == null) stringResource(R.string.accounts_dialog_add)
-                else stringResource(R.string.accounts_dialog_edit),
-                style = MaterialTheme.typography.titleLarge,
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { if (it.length <= 30) { name = it; errorMsg = null } },
-                    label = { Text(stringResource(R.string.accounts_name_label)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("account_name_input"),
-                )
-
-                OutlinedTextField(
-                    value = balanceInput,
-                    onValueChange = { raw ->
-                        if (raw.length <= 12 && raw.all { it.isDigit() || it == '.' || it == '-' }) {
-                            balanceInput = raw
-                            errorMsg = null
-                        }
-                    },
-                    label = { Text(stringResource(R.string.accounts_initial_balance_label)) },
-                    prefix = { Text("¥ ") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("account_balance_input"),
-                )
-
-                Text(
-                    text = stringResource(R.string.accounts_type_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    AccountType.entries.forEach { t ->
-                        FilterChip(
-                            selected = accountType == t,
-                            onClick = { accountType = t },
-                            label = { Text(t.label, style = MaterialTheme.typography.labelMedium) },
-                        )
-                    }
-                }
-
-                Text(
-                    text = stringResource(R.string.custom_cat_pick_color),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    LedgerCatalog.customColorHexPalette.forEach { hex ->
-                        val color = LedgerCatalog.parseColorHex(hex)
-                        val selected = colorHex.equals(hex, ignoreCase = true)
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(color)
-                                .then(
-                                    if (selected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                    else Modifier
-                                )
-                                .clickable { colorHex = hex },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (errorMsg != null) {
-                    Text(
-                        text = errorMsg.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+    LedgerFormSheet(
+        state = state,
+        title = if (editingAccount == null) stringResource(R.string.accounts_dialog_add) else stringResource(R.string.accounts_dialog_edit),
+        onDismiss = onDismiss,
+        primaryLabel = stringResource(R.string.action_save),
+        primaryTestTag = "account_save_button",
+        errorMessage = errorMsg,
+        deleteLabel = if (canDelete) "删除账户" else null,
+        onDelete = if (canDelete) ({ showDeleteConfirm = true }) else null,
+        deleteTestTag = "account_delete_button",
+        onPrimary = {
+            val trimmed = name.trim()
+            val cents = LedgerFormatters.parseYuanToCents(balanceInput.ifBlank { "0" }, allowNegative = true, allowZero = true)
+            when {
+                trimmed.isEmpty() -> errorMsg = "请输入账户名称"
+                cents == null -> errorMsg = "请输入有效的余额数字"
+                else -> {
+                    onSave(editingAccount?.docId, trimmed, accountType, cents, colorHex)
+                    state.hide()
                 }
             }
         },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val trimmed = name.trim()
-                    val cents = LedgerFormatters.parseYuanToCents(
-                        balanceInput.ifBlank { "0" },
-                        allowNegative = true,
-                        allowZero = true,
-                    )
-                    when {
-                        trimmed.isEmpty() -> errorMsg = "请输入账户名称"
-                        cents == null -> errorMsg = "请输入有效的余额数字"
-                        else -> onSave(editingAccount?.docId, trimmed, accountType, cents, colorHex)
+    ) {
+        MochiListSection(header = "账户信息") {
+            MochiListTextFieldRow(
+                value = name,
+                onValueChange = { if (it.length <= 30) { name = it; errorMsg = null } },
+                label = "名称",
+                placeholder = "如：招商银行储蓄卡",
+                modifier = Modifier.testTag("account_name_input"),
+            )
+            MochiListTextFieldRow(
+                value = balanceInput,
+                onValueChange = { raw ->
+                    if (raw.length <= 12 && raw.all { it.isDigit() || it == '.' || it == '-' }) {
+                        balanceInput = raw
+                        errorMsg = null
                     }
                 },
-                modifier = Modifier.testTag("account_save_button"),
-            ) {
-                Text(stringResource(R.string.action_save))
-            }
-        },
-        dismissButton = {
-            if (editingAccount != null && editingAccount.persisted && !isDefaultBuiltIn && onDelete != null) {
-                TextButton(
-                    onClick = { onDelete(editingAccount.docId) },
-                    modifier = Modifier.testTag("account_delete_button"),
-                ) {
-                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+                label = "初始余额",
+                placeholder = "0.00（负债可填负数）",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.testTag("account_balance_input"),
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MochiListSectionHeader(text = stringResource(R.string.accounts_type_label))
+            MochiChipGroup(wrap = true, contentPadding = PaddingValues(0.dp)) {
+                AccountType.entries.forEach { t ->
+                    MochiChip(label = t.label, selected = accountType == t, onClick = { accountType = t })
                 }
             }
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
+        }
+    }
+
+    LedgerConfirmDialog(
+        visible = showDeleteConfirm && editingAccount != null && onDelete != null,
+        title = "删除「${editingAccount?.name.orEmpty()}」？",
+        body = "账户删除后，历史账单仍会保留原账户名称，但不再计入资产统计。",
+        confirmLabel = stringResource(R.string.action_delete),
+        onConfirm = {
+            showDeleteConfirm = false
+            editingAccount?.let { onDelete?.invoke(it.docId) }
+            state.hide()
         },
+        onDismiss = { showDeleteConfirm = false },
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecurringRuleDialog(
+    state: MochiSheetState,
     editingRule: RecurringRuleRecord?,
     customCategories: List<LedgerCategory>,
     accountNames: List<String>,
     onDismiss: () -> Unit,
-    onSave: (
-        existingId: String?,
-        title: String,
-        type: TransactionType,
-        amountCents: Long,
-        categoryId: String,
-        accountName: String,
-        note: String,
-        frequency: RecurringFrequency,
-        dayOfPeriod: Int,
-        active: Boolean,
-    ) -> Unit,
+    onSave: (String?, String, TransactionType, Long, String, String, String, RecurringFrequency, Int, Boolean) -> Unit,
     onDelete: ((String) -> Unit)? = null,
 ) {
     var title by remember(editingRule) { mutableStateOf(editingRule?.title ?: "") }
     var type by remember(editingRule) {
-        mutableStateOf(
-            editingRule?.resolvedType()?.takeIf { it != TransactionType.TRANSFER } ?: TransactionType.EXPENSE
-        )
+        mutableStateOf(editingRule?.resolvedType()?.takeIf { it != TransactionType.TRANSFER } ?: TransactionType.EXPENSE)
     }
     var amountText by remember(editingRule) {
         mutableStateOf(
@@ -270,213 +156,172 @@ fun RecurringRuleDialog(
     }
     val categories = LedgerCatalog.categoriesFor(type, customCategories)
     var categoryId by remember(editingRule, type) {
-        mutableStateOf(
-            editingRule?.takeIf { it.resolvedType() == type }?.categoryId
-                ?: categories.first().id
-        )
+        mutableStateOf(editingRule?.takeIf { it.resolvedType() == type }?.categoryId ?: categories.first().id)
     }
-    var accountName by remember(editingRule) {
-        mutableStateOf(editingRule?.accountName ?: accountNames.firstOrNull() ?: "银行卡")
-    }
-    var frequency by remember(editingRule) {
-        mutableStateOf(editingRule?.resolvedFrequency() ?: RecurringFrequency.MONTHLY)
-    }
-    var dayOfPeriod by remember(editingRule) {
-        mutableIntStateOf(editingRule?.dayOfPeriod?.toInt() ?: 1)
-    }
+    var accountName by remember(editingRule) { mutableStateOf(editingRule?.accountName ?: accountNames.firstOrNull() ?: "银行卡") }
+    var frequency by remember(editingRule) { mutableStateOf(editingRule?.resolvedFrequency() ?: RecurringFrequency.MONTHLY) }
+    var dayOfPeriod by remember(editingRule) { mutableIntStateOf(editingRule?.dayOfPeriod?.toInt() ?: 1) }
     var note by remember(editingRule) { mutableStateOf(editingRule?.note ?: "") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Text(
-                text = if (editingRule == null) stringResource(R.string.recurring_dialog_add)
-                else stringResource(R.string.recurring_dialog_edit),
-                style = MaterialTheme.typography.titleLarge,
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(TransactionType.EXPENSE, TransactionType.INCOME).forEach { t ->
-                        FilterChip(
-                            selected = type == t,
-                            onClick = {
-                                if (type != t) {
-                                    type = t
-                                    categoryId = LedgerCatalog.categoriesFor(t, customCategories).first().id
-                                }
-                            },
-                            label = { Text(t.label) },
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { if (it.length <= 40) { title = it; errorMsg = null } },
-                    label = { Text(stringResource(R.string.recurring_title_label)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("recurring_title_input"),
-                )
-
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { raw ->
-                        if (raw.length <= 10 && raw.all { it.isDigit() || it == '.' }) {
-                            amountText = raw
-                            errorMsg = null
-                        }
-                    },
-                    label = { Text(stringResource(R.string.recurring_amount_label)) },
-                    prefix = { Text("¥ ") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("recurring_amount_input"),
-                )
-
-                // Frequency & Day
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RecurringFrequency.entries.forEach { freq ->
-                        FilterChip(
-                            selected = frequency == freq,
-                            onClick = {
-                                frequency = freq
-                                dayOfPeriod = if (freq == RecurringFrequency.WEEKLY) dayOfPeriod.coerceIn(1, 7)
-                                else dayOfPeriod.coerceIn(1, 31)
-                            },
-                            label = { Text(freq.label) },
-                        )
-                    }
-                }
-
-                if (frequency == RecurringFrequency.WEEKLY) {
-                    val weekLabels = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items((1..7).toList()) { d ->
-                            FilterChip(
-                                selected = dayOfPeriod == d,
-                                onClick = { dayOfPeriod = d },
-                                label = { Text(weekLabels[d - 1], style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
-                    }
-                } else {
-                    val commonDays = listOf(1, 5, 10, 15, 20, 25, 28)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(commonDays) { d ->
-                            FilterChip(
-                                selected = dayOfPeriod == d,
-                                onClick = { dayOfPeriod = d },
-                                label = { Text("${d}日", style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
-                    }
-                }
-
-                Text(
-                    text = stringResource(R.string.sheet_category_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(categories, key = { it.id }) { cat ->
-                        FilterChip(
-                            selected = categoryId == cat.id,
-                            onClick = { categoryId = cat.id },
-                            label = { Text(cat.name, style = MaterialTheme.typography.labelSmall) },
-                        )
-                    }
-                }
-
-                Text(
-                    text = stringResource(R.string.sheet_account_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(accountNames) { acc ->
-                        FilterChip(
-                            selected = accountName == acc,
-                            onClick = { accountName = acc },
-                            label = { Text(acc, style = MaterialTheme.typography.labelSmall) },
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { if (it.length <= 120) note = it },
-                    label = { Text("备注（选填）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                if (errorMsg != null) {
-                    Text(
-                        text = errorMsg.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+    LedgerFormSheet(
+        state = state,
+        title = if (editingRule == null) stringResource(R.string.recurring_dialog_add) else stringResource(R.string.recurring_dialog_edit),
+        onDismiss = onDismiss,
+        primaryLabel = stringResource(R.string.action_save),
+        primaryTestTag = "recurring_save_button",
+        errorMessage = errorMsg,
+        deleteLabel = if (editingRule != null && onDelete != null) "删除周期账单" else null,
+        onDelete = if (editingRule != null && onDelete != null) ({ showDeleteConfirm = true }) else null,
+        deleteTestTag = "recurring_delete_button",
+        onPrimary = {
+            val trimmed = title.trim()
+            val cents = LedgerFormatters.parseYuanToCents(amountText)
+            when {
+                trimmed.isEmpty() -> errorMsg = "请输入账单名称"
+                cents == null -> errorMsg = "请输入大于 0 的有效金额"
+                else -> {
+                    onSave(editingRule?.id, trimmed, type, cents, categoryId, accountName, note, frequency, dayOfPeriod, editingRule?.active ?: true)
+                    state.hide()
                 }
             }
         },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val trimmed = title.trim()
-                    val cents = LedgerFormatters.parseYuanToCents(amountText)
-                    when {
-                        trimmed.isEmpty() -> errorMsg = "请输入账单名称"
-                        cents == null -> errorMsg = "请输入大于 0 的有效金额"
-                        else -> onSave(
-                            editingRule?.id,
-                            trimmed,
-                            type,
-                            cents,
-                            categoryId,
-                            accountName,
-                            note,
-                            frequency,
-                            dayOfPeriod,
-                            editingRule?.active ?: true,
-                        )
-                    }
-                },
-                modifier = Modifier.testTag("recurring_save_button"),
-            ) {
-                Text(stringResource(R.string.action_save))
-            }
-        },
-        dismissButton = {
-            if (editingRule != null && onDelete != null) {
-                TextButton(
-                    onClick = { onDelete(editingRule.id) },
-                    modifier = Modifier.testTag("recurring_delete_button"),
-                ) {
-                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+    ) {
+        RecurringRuleFields(
+            type = type,
+            onTypeChange = { next ->
+                if (type != next) {
+                    type = next
+                    categoryId = LedgerCatalog.categoriesFor(next, customCategories).first().id
                 }
-            }
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            },
+            title = title, onTitleChange = { if (it.length <= 40) { title = it; errorMsg = null } },
+            amountText = amountText, onAmountChange = { if (it.length <= 12 && it.all { c -> c.isDigit() || c == '.' }) { amountText = it; errorMsg = null } },
+            note = note, onNoteChange = { if (it.length <= 120) note = it },
+            frequency = frequency,
+            onFrequencyChange = { next ->
+                frequency = next
+                dayOfPeriod = if (next == RecurringFrequency.WEEKLY) dayOfPeriod.coerceIn(1, 7) else dayOfPeriod.coerceIn(1, 31)
+            },
+            dayOfPeriod = dayOfPeriod, onDayChange = { dayOfPeriod = it },
+            categories = categories, categoryId = categoryId, onCategoryChange = { categoryId = it },
+            accountNames = accountNames, accountName = accountName, onAccountChange = { accountName = it },
+        )
+    }
+
+    LedgerConfirmDialog(
+        visible = showDeleteConfirm && editingRule != null && onDelete != null,
+        title = "删除「${editingRule?.title.orEmpty()}」？",
+        body = "删除后不再提醒入账，已入账的历史账单会保留。",
+        confirmLabel = stringResource(R.string.action_delete),
+        onConfirm = {
+            showDeleteConfirm = false
+            editingRule?.let { onDelete?.invoke(it.id) }
+            state.hide()
         },
+        onDismiss = { showDeleteConfirm = false },
     )
+}
+
+@Composable
+private fun RecurringRuleFields(
+    type: TransactionType,
+    onTypeChange: (TransactionType) -> Unit,
+    title: String,
+    onTitleChange: (String) -> Unit,
+    amountText: String,
+    onAmountChange: (String) -> Unit,
+    note: String,
+    onNoteChange: (String) -> Unit,
+    frequency: RecurringFrequency,
+    onFrequencyChange: (RecurringFrequency) -> Unit,
+    dayOfPeriod: Int,
+    onDayChange: (Int) -> Unit,
+    categories: List<LedgerCategory>,
+    categoryId: String,
+    onCategoryChange: (String) -> Unit,
+    accountNames: List<String>,
+    accountName: String,
+    onAccountChange: (String) -> Unit,
+) {
+    val typeLabels = remember { persistentListOf("支出", "收入") }
+    val freqLabels = remember { RecurringFrequency.entries.map { it.label }.toImmutableList() }
+    val catRowState = rememberLazyListState()
+
+    MochiSegmentedControl(
+        selectedIndex = if (type == TransactionType.EXPENSE) 0 else 1,
+        onSelect = { onTypeChange(if (it == 0) TransactionType.EXPENSE else TransactionType.INCOME) },
+        items = typeLabels,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    MochiListSection(header = "账单内容") {
+        MochiListTextFieldRow(
+            value = title,
+            onValueChange = onTitleChange,
+            label = "名称",
+            placeholder = "如：房租、会员、工资",
+            modifier = Modifier.testTag("recurring_title_input"),
+        )
+        MochiListTextFieldRow(
+            value = amountText,
+            onValueChange = onAmountChange,
+            label = "固定金额",
+            placeholder = "0.00",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.testTag("recurring_amount_input"),
+        )
+        MochiListTextFieldRow(
+            value = note,
+            onValueChange = onNoteChange,
+            label = "备注",
+            placeholder = "选填，入账时写入账单",
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        MochiListSectionHeader(text = "入账周期")
+        MochiSegmentedControl(
+            selectedIndex = RecurringFrequency.entries.indexOf(frequency).coerceAtLeast(0),
+            onSelect = { onFrequencyChange(RecurringFrequency.entries[it]) },
+            items = freqLabels,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        MochiChipGroup(wrap = true, contentPadding = PaddingValues(0.dp)) {
+            if (frequency == RecurringFrequency.WEEKLY) {
+                listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日").forEachIndexed { idx, lbl ->
+                    MochiChip(label = lbl, selected = dayOfPeriod == idx + 1, onClick = { onDayChange(idx + 1) })
+                }
+            } else {
+                (listOf(1, 5, 10, 15, 20, 25, 28) + dayOfPeriod).distinct().sorted().forEach { d ->
+                    MochiChip(label = "$d 日", selected = dayOfPeriod == d, onClick = { onDayChange(d) })
+                }
+            }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MochiListSectionHeader(text = stringResource(R.string.sheet_category_label))
+        LazyRow(
+            state = catRowState,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth().mochiScrollFadeMask(catRowState, extent = 16.dp, vertical = false),
+        ) {
+            items(categories, key = { it.id }) { cat ->
+                LedgerIconTile(
+                    iconName = cat.iconName,
+                    label = cat.name,
+                    selected = categoryId == cat.id,
+                    onClick = { onCategoryChange(cat.id) },
+                    modifier = Modifier.width(72.dp),
+                )
+            }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MochiListSectionHeader(text = stringResource(R.string.sheet_account_label))
+        MochiChipGroup(wrap = true, contentPadding = PaddingValues(0.dp)) {
+            accountNames.forEach { acc ->
+                MochiChip(label = acc, selected = accountName == acc, onClick = { onAccountChange(acc) })
+            }
+        }
+    }
 }

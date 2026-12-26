@@ -9,7 +9,8 @@ lifecycleViewmodelCompose = "2.8.7"
 lifecycleRuntimeCompose = "2.8.7"
 activityCompose = "1.10.1"
 kotlin = "2.4.21"
-composeBom = "2024.09.00"
+composeBom = "2026.02.00"
+mochi = "0.7.0"
 googleDevtoolsKsp = "2.3.14"
 navigationCompose = "2.8.9"
 roomRuntime = "2.7.0"
@@ -68,6 +69,8 @@ androidx-runner = { group = "androidx.test", name = "runner", version.ref = "run
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-compose-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
 androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+mochi-compose = { group = "io.github.feice11", name = "mochi-compose", version.ref = "mochi" }
+mochi-icons = { group = "io.github.feice11", name = "mochi-icons", version.ref = "mochi" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coilCompose" }
 retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
 converter-moshi = { group = "com.squareup.retrofit2", name = "converter-moshi", version.ref = "converterMoshi" }

@@ -1,37 +1,6 @@
 package com.example.data
 
-import androidx.annotation.Keep
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Cake
-import androidx.compose.material.icons.rounded.CardGiftcard
-import androidx.compose.material.icons.rounded.Checkroom
-import androidx.compose.material.icons.rounded.ChildCare
-import androidx.compose.material.icons.rounded.Coffee
-import androidx.compose.material.icons.rounded.CreditCard
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.DirectionsBus
-import androidx.compose.material.icons.rounded.FitnessCenter
-import androidx.compose.material.icons.rounded.Flight
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LocalHospital
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.Pets
-import androidx.compose.material.icons.rounded.Restaurant
-import androidx.compose.material.icons.rounded.Savings
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.ShoppingBag
-import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.TrendingUp
-import androidx.compose.material.icons.rounded.WorkOutline
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.ui.theme.CatBonus
 import com.example.ui.theme.CatEducation
 import com.example.ui.theme.CatEntertainment
@@ -46,10 +15,6 @@ import com.example.ui.theme.CatSalary
 import com.example.ui.theme.CatShopping
 import com.example.ui.theme.CatTransport
 import com.example.ui.theme.ForestEmerald
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.DecimalFormat
@@ -69,12 +34,12 @@ enum class TransactionType(val label: String) {
     }
 }
 
-enum class AccountType(val label: String, val icon: ImageVector) {
-    EWALLET("电子钱包", Icons.Rounded.AccountBalanceWallet),
-    BANK("银行卡", Icons.Rounded.AccountBalance),
-    CASH("现金", Icons.Rounded.Payments),
-    CREDIT("信用卡", Icons.Rounded.CreditCard),
-    INVEST("理财账户", Icons.Rounded.Savings);
+enum class AccountType(val label: String, val iconName: String) {
+    EWALLET("电子钱包", "smartphone"),
+    BANK("银行卡", "landmark"),
+    CASH("现金", "banknote"),
+    CREDIT("信用卡", "credit-card"),
+    INVEST("理财账户", "piggy-bank");
 
     companion object {
         fun fromRaw(raw: String): AccountType =
@@ -96,41 +61,41 @@ data class LedgerCategory(
     val id: String,
     val name: String,
     val type: TransactionType,
-    val icon: ImageVector,
+    val iconName: String,
     val color: Color,
     val isCustom: Boolean = false,
     val iconKey: String = "other",
     val colorHex: String = "#145A4A",
 )
 
-data class IconOption(val key: String, val label: String, val icon: ImageVector)
+data class IconOption(val key: String, val label: String, val iconName: String)
 
 object LedgerCatalog {
     val expenseCategories: List<LedgerCategory> = listOf(
-        LedgerCategory("food", "餐饮美食", TransactionType.EXPENSE, Icons.Rounded.Restaurant, CatFood, false, "food", "#D45B43"),
-        LedgerCategory("transport", "交通出行", TransactionType.EXPENSE, Icons.Rounded.DirectionsBus, CatTransport, false, "transport", "#2D768F"),
-        LedgerCategory("shopping", "购物消费", TransactionType.EXPENSE, Icons.Rounded.ShoppingBag, CatShopping, false, "shopping", "#C46D9E"),
-        LedgerCategory("housing", "居家房租", TransactionType.EXPENSE, Icons.Rounded.Home, CatHousing, false, "housing", "#7B68A6"),
-        LedgerCategory("entertainment", "休闲娱乐", TransactionType.EXPENSE, Icons.Rounded.Movie, CatEntertainment, false, "entertainment", "#D18A2E"),
-        LedgerCategory("health", "医疗健康", TransactionType.EXPENSE, Icons.Rounded.LocalHospital, CatHealth, false, "health", "#2E8B6E"),
-        LedgerCategory("education", "学习提升", TransactionType.EXPENSE, Icons.Rounded.School, CatEducation, false, "education", "#4A6FA5"),
-        LedgerCategory("other_expense", "其他支出", TransactionType.EXPENSE, Icons.Rounded.MoreHoriz, CatOther, false, "other", "#6E7A76"),
+        LedgerCategory("food", "餐饮美食", TransactionType.EXPENSE, "utensils", CatFood, false, "food", "#D45B43"),
+        LedgerCategory("transport", "交通出行", TransactionType.EXPENSE, "bus", CatTransport, false, "transport", "#2D768F"),
+        LedgerCategory("shopping", "购物消费", TransactionType.EXPENSE, "shopping-bag", CatShopping, false, "shopping", "#C46D9E"),
+        LedgerCategory("housing", "居家房租", TransactionType.EXPENSE, "house", CatHousing, false, "housing", "#7B68A6"),
+        LedgerCategory("entertainment", "休闲娱乐", TransactionType.EXPENSE, "clapperboard", CatEntertainment, false, "entertainment", "#D18A2E"),
+        LedgerCategory("health", "医疗健康", TransactionType.EXPENSE, "heart-pulse", CatHealth, false, "health", "#2E8B6E"),
+        LedgerCategory("education", "学习提升", TransactionType.EXPENSE, "graduation-cap", CatEducation, false, "education", "#4A6FA5"),
+        LedgerCategory("other_expense", "其他支出", TransactionType.EXPENSE, "ellipsis", CatOther, false, "other", "#6E7A76"),
     )
 
     val incomeCategories: List<LedgerCategory> = listOf(
-        LedgerCategory("salary", "工资薪水", TransactionType.INCOME, Icons.Rounded.AccountBalanceWallet, CatSalary, false, "wallet", "#1E825C"),
-        LedgerCategory("bonus", "奖金绩效", TransactionType.INCOME, Icons.Rounded.Payments, CatBonus, false, "payments", "#C88A2E"),
-        LedgerCategory("investment", "理财收益", TransactionType.INCOME, Icons.Rounded.TrendingUp, CatInvest, false, "invest", "#2C7B99"),
-        LedgerCategory("part_time", "兼职副业", TransactionType.INCOME, Icons.Rounded.WorkOutline, CatPartTime, false, "work", "#5E7A4B"),
-        LedgerCategory("gift", "红包礼金", TransactionType.INCOME, Icons.Rounded.CardGiftcard, CatGift, false, "gift", "#D46A6A"),
-        LedgerCategory("other_income", "其他收入", TransactionType.INCOME, Icons.Rounded.AccountBalance, CatOther, false, "bank", "#6E7A76"),
+        LedgerCategory("salary", "工资薪水", TransactionType.INCOME, "wallet", CatSalary, false, "wallet", "#1E825C"),
+        LedgerCategory("bonus", "奖金绩效", TransactionType.INCOME, "award", CatBonus, false, "payments", "#C88A2E"),
+        LedgerCategory("investment", "理财收益", TransactionType.INCOME, "trending-up", CatInvest, false, "invest", "#2C7B99"),
+        LedgerCategory("part_time", "兼职副业", TransactionType.INCOME, "briefcase", CatPartTime, false, "work", "#5E7A4B"),
+        LedgerCategory("gift", "红包礼金", TransactionType.INCOME, "gift", CatGift, false, "gift", "#D46A6A"),
+        LedgerCategory("other_income", "其他收入", TransactionType.INCOME, "landmark", CatOther, false, "bank", "#6E7A76"),
     )
 
     val transferCategory = LedgerCategory(
         id = "transfer",
         name = "账户转账",
         type = TransactionType.TRANSFER,
-        icon = Icons.Rounded.SwapHoriz,
+        iconName = "arrow-left-right",
         color = ForestEmerald,
         isCustom = false,
         iconKey = "transfer",
@@ -140,22 +105,22 @@ object LedgerCatalog {
     val allBuiltInCategories: List<LedgerCategory> = expenseCategories + incomeCategories
 
     val customIconOptions: List<IconOption> = listOf(
-        IconOption("coffee", "咖啡", Icons.Rounded.Coffee),
-        IconOption("pets", "宠物", Icons.Rounded.Pets),
-        IconOption("fitness", "健身", Icons.Rounded.FitnessCenter),
-        IconOption("flight", "旅行", Icons.Rounded.Flight),
-        IconOption("devices", "数码", Icons.Rounded.Devices),
-        IconOption("clothes", "服饰", Icons.Rounded.Checkroom),
-        IconOption("games", "游戏", Icons.Rounded.SportsEsports),
-        IconOption("music", "音乐", Icons.Rounded.MusicNote),
-        IconOption("cake", "甜品", Icons.Rounded.Cake),
-        IconOption("child", "亲子", Icons.Rounded.ChildCare),
-        IconOption("sparkle", "美妆", Icons.Rounded.AutoAwesome),
-        IconOption("savings", "储蓄", Icons.Rounded.Savings),
-        IconOption("food", "餐饮", Icons.Rounded.Restaurant),
-        IconOption("shopping", "购物", Icons.Rounded.ShoppingBag),
-        IconOption("wallet", "钱包", Icons.Rounded.AccountBalanceWallet),
-        IconOption("gift", "礼金", Icons.Rounded.CardGiftcard),
+        IconOption("coffee", "咖啡", "coffee"),
+        IconOption("pets", "宠物", "paw-print"),
+        IconOption("fitness", "健身", "dumbbell"),
+        IconOption("flight", "旅行", "plane"),
+        IconOption("devices", "数码", "laptop"),
+        IconOption("clothes", "服饰", "shirt"),
+        IconOption("games", "游戏", "gamepad-2"),
+        IconOption("music", "音乐", "headphones"),
+        IconOption("cake", "甜品", "cake"),
+        IconOption("child", "亲子", "baby"),
+        IconOption("sparkle", "美妆", "flower-2"),
+        IconOption("savings", "储蓄", "piggy-bank"),
+        IconOption("food", "餐饮", "utensils"),
+        IconOption("shopping", "购物", "shopping-bag"),
+        IconOption("wallet", "钱包", "wallet"),
+        IconOption("gift", "礼金", "gift"),
     )
 
     val customColorHexPalette: List<String> = listOf(
@@ -180,10 +145,10 @@ object LedgerCatalog {
 
     val accounts: List<String> = defaultAccounts.map { it.name }
 
-    fun iconForKey(key: String): ImageVector {
-        return customIconOptions.firstOrNull { it.key == key }?.icon
-            ?: allBuiltInCategories.firstOrNull { it.iconKey == key }?.icon
-            ?: Icons.Rounded.MoreHoriz
+    fun iconNameForKey(key: String): String {
+        return customIconOptions.firstOrNull { it.key == key }?.iconName
+            ?: allBuiltInCategories.firstOrNull { it.iconKey == key }?.iconName
+            ?: "ellipsis"
     }
 
     fun parseColorHex(hex: String, fallback: Color = ForestEmerald): Color {
@@ -220,11 +185,8 @@ object LedgerCatalog {
     }
 }
 
-@Keep
-@IgnoreExtraProperties
 data class TransactionRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
     val type: String = TransactionType.EXPENSE.name,
     val amountCents: Long = 0L,
     val categoryId: String = "food",
@@ -233,52 +195,43 @@ data class TransactionRecord(
     val toAccountName: String? = null,
     val occurredAtMillis: Long = System.currentTimeMillis(),
     val yearMonth: String = LedgerDateUtils.currentYearMonth(),
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
 ) {
     fun resolvedType(): TransactionType = TransactionType.fromRaw(type)
 }
 
-@Keep
-@IgnoreExtraProperties
 data class MonthlyBudgetRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
     val yearMonth: String = LedgerDateUtils.currentYearMonth(),
     val limitCents: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
 )
 
-@Keep
-@IgnoreExtraProperties
 data class CategoryBudgetRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
     val yearMonth: String = LedgerDateUtils.currentYearMonth(),
     val categoryId: String = "",
     val limitCents: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
 )
 
-@Keep
-@IgnoreExtraProperties
 data class CustomCategoryRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
     val name: String = "",
     val type: String = TransactionType.EXPENSE.name,
     val iconKey: String = "coffee",
     val colorHex: String = "#145A4A",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
 ) {
     fun toLedgerCategory(): LedgerCategory = LedgerCategory(
         id = id,
         name = name.ifBlank { "自定义" },
         type = TransactionType.fromRaw(type),
-        icon = LedgerCatalog.iconForKey(iconKey),
+        iconName = LedgerCatalog.iconNameForKey(iconKey),
         color = LedgerCatalog.parseColorHex(colorHex),
         isCustom = true,
         iconKey = iconKey,
@@ -286,26 +239,20 @@ data class CustomCategoryRecord(
     )
 }
 
-@Keep
-@IgnoreExtraProperties
 data class AccountRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
     val name: String = "",
     val accountType: String = AccountType.EWALLET.name,
     val initialBalanceCents: Long = 0L,
     val colorHex: String = "#145A4A",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
 ) {
     fun resolvedAccountType(): AccountType = AccountType.fromRaw(accountType)
 }
 
-@Keep
-@IgnoreExtraProperties
 data class RecurringRuleRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
     val title: String = "",
     val type: String = TransactionType.EXPENSE.name,
     val amountCents: Long = 0L,
@@ -316,8 +263,8 @@ data class RecurringRuleRecord(
     val dayOfPeriod: Long = 1L,
     val active: Boolean = true,
     val lastPostedPeriod: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
 ) {
     fun resolvedType(): TransactionType = TransactionType.fromRaw(type)
     fun resolvedFrequency(): RecurringFrequency = RecurringFrequency.fromRaw(frequency)
@@ -487,8 +434,8 @@ object LedgerDateUtils {
         val weekDay = weekNames[(cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
         val dateText = "${cal.get(Calendar.MONTH) + 1}月${cal.get(Calendar.DAY_OF_MONTH)}日"
         return when {
-            isSameDay(cal, today) -> "今天 · $dateText $weekDay"
-            isSameDay(cal, yesterday) -> "昨天 · $dateText $weekDay"
+            isSameDay(cal, today) -> "今天 $dateText $weekDay"
+            isSameDay(cal, yesterday) -> "昨天 $dateText $weekDay"
             else -> "$dateText $weekDay"
         }
     }

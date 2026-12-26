@@ -1,51 +1,19 @@
 package com.example.ui.components
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,11 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -66,329 +31,289 @@ import com.example.data.LedgerCategory
 import com.example.data.LedgerFormatters
 import com.example.data.TransactionType
 import com.example.ui.CategoryBudgetProgress
+import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.basic.MochiBarButton
+import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiChipGroup
+import ui.feice.mochi.basic.MochiListTextFieldRow
+import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSheet
+import ui.feice.mochi.basic.MochiSheetHeader
+import ui.feice.mochi.basic.MochiSheetScaffold
+import ui.feice.mochi.basic.MochiSheetState
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.effect.content.MochiBlurText
+import ui.feice.mochi.effect.content.MochiBlurVisibility
+import ui.feice.mochi.effect.mask.mochiScrollFadeMask
+import ui.feice.mochi.icons.MochiLucideIcon
+import ui.feice.mochi.list.MochiListButton
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.list.MochiListSectionHeader
+import ui.feice.mochi.list.MochiSwipeAction
+import ui.feice.mochi.list.MochiSwipeRow
+import ui.feice.mochi.navigation.MochiBackButton
+import ui.feice.mochi.navigation.MochiNavDefaults
+import ui.feice.mochi.navigation.MochiNavHost
+import ui.feice.mochi.navigation.rememberMochiNavigator
+import ui.feice.mochi.theme.MochiDefaults
+import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.theme.emphasized
 
-@OptIn(ExperimentalMaterial3Api::class)
+private const val RouteList = "category.list"
+private const val RouteEditor = "category.editor"
+private const val PrimaryActionNavId = "category.primary"
+
 @Composable
 fun CategoryManagerSheet(
+    state: MochiSheetState,
     customCategories: List<LedgerCategory>,
     onDismiss: () -> Unit,
-    onSaveCategory: (
-        existingId: String?,
-        name: String,
-        type: TransactionType,
-        iconKey: String,
-        colorHex: String,
-    ) -> Unit,
+    onSaveCategory: (String?, String, TransactionType, String, String) -> Unit,
     onDeleteCategory: (String) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetNav = rememberMochiNavigator(RouteList)
     var selectedType by remember { mutableStateOf(TransactionType.EXPENSE) }
-    var showEditor by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<LedgerCategory?>(null) }
+    var pendingDelete by remember { mutableStateOf<LedgerCategory?>(null) }
 
-    BackHandler(onBack = onDismiss)
-
-    val filteredCustom = customCategories.filter { it.type == selectedType }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = stringResource(R.string.custom_cat_manage_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_close))
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(TransactionType.EXPENSE, TransactionType.INCOME).forEach { type ->
-                        FilterChip(
-                            selected = selectedType == type,
-                            onClick = { selectedType = type },
-                            label = { Text("${type.label}分类") },
-                        )
-                    }
-                }
-                Button(
-                    onClick = {
+    MochiSheet(state = state, navigator = sheetNav, onDismiss = onDismiss) {
+        MochiNavHost(
+            navigator = sheetNav,
+            spec = MochiNavDefaults.spec(pushBackdrop = MochiDefaults.sheetBackground()),
+            modifier = Modifier.fillMaxSize(),
+        ) { route ->
+            when (route) {
+                RouteList -> CategoryListRoute(
+                    selectedType = selectedType,
+                    onTypeChange = { selectedType = it },
+                    customCategories = customCategories.filter { it.type == selectedType },
+                    onClose = { state.hide() },
+                    onAdd = {
                         editingCategory = null
-                        showEditor = true
+                        sheetNav.push(RouteEditor)
                     },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.testTag("add_custom_category_button"),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.custom_cat_add))
-                }
+                    onEdit = { cat ->
+                        editingCategory = cat
+                        sheetNav.push(RouteEditor)
+                    },
+                    onRequestDelete = { pendingDelete = it },
+                )
+
+                RouteEditor -> CategoryEditorRoute(
+                    editing = editingCategory,
+                    type = editingCategory?.type ?: selectedType,
+                    onBack = { sheetNav.pop() },
+                    onSave = { existingId, name, type, iconKey, colorHex ->
+                        onSaveCategory(existingId, name, type, iconKey, colorHex)
+                        sheetNav.pop()
+                    },
+                )
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (filteredCustom.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.custom_cat_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp),
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(280.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(filteredCustom, key = { it.id }) { cat ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(cat.color.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = cat.icon,
-                                        contentDescription = cat.name,
-                                        tint = cat.color,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = cat.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                IconButton(
-                                    onClick = {
-                                        editingCategory = cat
-                                        showEditor = true
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Edit,
-                                        contentDescription = "编辑分类",
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onDeleteCategory(cat.id) },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = stringResource(R.string.action_delete),
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 
-    if (showEditor) {
-        CustomCategoryEditorDialog(
-            editingCategory = editingCategory,
-            defaultType = selectedType,
-            onDismiss = { showEditor = false },
-            onSave = { existingId, name, type, iconKey, colorHex ->
-                onSaveCategory(existingId, name, type, iconKey, colorHex)
-                showEditor = false
-            },
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CustomCategoryEditorDialog(
-    editingCategory: LedgerCategory?,
-    defaultType: TransactionType,
-    onDismiss: () -> Unit,
-    onSave: (
-        existingId: String?,
-        name: String,
-        type: TransactionType,
-        iconKey: String,
-        colorHex: String,
-    ) -> Unit,
-) {
-    var name by remember(editingCategory) { mutableStateOf(editingCategory?.name ?: "") }
-    val type = editingCategory?.type ?: defaultType
-    var iconKey by remember(editingCategory) {
-        mutableStateOf(editingCategory?.iconKey ?: LedgerCatalog.customIconOptions.first().key)
-    }
-    var colorHex by remember(editingCategory) {
-        mutableStateOf(editingCategory?.colorHex ?: LedgerCatalog.customColorHexPalette.first())
-    }
-    var showError by remember { mutableStateOf(false) }
-
-    val activeColor = LedgerCatalog.parseColorHex(colorHex)
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Text(
-                text = if (editingCategory == null) "新建${type.label}分类" else "编辑分类",
-                style = MaterialTheme.typography.titleLarge,
-            )
+    LedgerConfirmDialog(
+        visible = pendingDelete != null,
+        title = "删除分类「${pendingDelete?.name.orEmpty()}」？",
+        body = "已使用该分类的账单会归入「其他${pendingDelete?.type?.label.orEmpty()}」，金额不受影响。",
+        confirmLabel = stringResource(R.string.action_delete),
+        onConfirm = {
+            val target = pendingDelete
+            pendingDelete = null
+            if (target != null) onDeleteCategory(target.id)
         },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { if (it.length <= 20) { name = it; showError = false } },
-                    label = { Text(stringResource(R.string.custom_cat_name_label)) },
-                    singleLine = true,
-                    isError = showError,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("custom_category_name_input"),
-                )
-
-                Text(
-                    text = stringResource(R.string.custom_cat_pick_color),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LedgerCatalog.customColorHexPalette.forEach { hex ->
-                        val c = LedgerCatalog.parseColorHex(hex)
-                        val selected = colorHex.equals(hex, ignoreCase = true)
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(c)
-                                .then(
-                                    if (selected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                    else Modifier
-                                )
-                                .clickable { colorHex = hex },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (selected) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-
-                Text(
-                    text = stringResource(R.string.custom_cat_pick_icon),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    LedgerCatalog.customIconOptions.forEach { opt ->
-                        val selected = iconKey == opt.key
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(if (selected) activeColor else activeColor.copy(alpha = 0.14f))
-                                .clickable { iconKey = opt.key },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = opt.icon,
-                                contentDescription = opt.label,
-                                tint = if (selected) Color.White else activeColor,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val trimmed = name.trim()
-                    if (trimmed.isEmpty()) {
-                        showError = true
-                    } else {
-                        onSave(editingCategory?.id, trimmed, type, iconKey, colorHex)
-                    }
-                },
-                modifier = Modifier.testTag("custom_category_save_button"),
-            ) {
-                Text(stringResource(R.string.action_save))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
+        onDismiss = { pendingDelete = null },
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryListRoute(
+    selectedType: TransactionType,
+    onTypeChange: (TransactionType) -> Unit,
+    customCategories: List<LedgerCategory>,
+    onClose: () -> Unit,
+    onAdd: () -> Unit,
+    onEdit: (LedgerCategory) -> Unit,
+    onRequestDelete: (LedgerCategory) -> Unit,
+) {
+    val cs = MochiTheme.colorScheme
+    val typeLabels = remember { persistentListOf("支出", "收入") }
+    MochiSheetScaffold(
+        header = {
+            MochiSheetHeader(
+                title = stringResource(R.string.custom_cat_manage_title),
+                navigationIcon = {
+                    MochiBarIconButton(onClick = onClose, navId = "category.leading", contentKey = "close") {
+                        MochiLucideIcon("x", optical = false, contentDescription = stringResource(R.string.action_close))
+                    }
+                },
+                actions = {
+                    MochiBarIconButton(
+                        onClick = onAdd,
+                        navId = PrimaryActionNavId,
+                        contentKey = "plus",
+                        modifier = Modifier.testTag("add_custom_category_top_button"),
+                    ) {
+                        MochiLucideIcon("plus", optical = false, contentDescription = stringResource(R.string.custom_cat_add))
+                    }
+                },
+            )
+        },
+    ) {
+        MochiSegmentedControl(
+            selectedIndex = if (selectedType == TransactionType.EXPENSE) 0 else 1,
+            onSelect = { onTypeChange(if (it == 0) TransactionType.EXPENSE else TransactionType.INCOME) },
+            items = typeLabels,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        MochiListSection(header = "我的分类") {
+            customCategories.forEach { cat ->
+                MochiSwipeRow(
+                    actions = listOf(
+                        MochiSwipeAction(
+                            label = stringResource(R.string.action_delete),
+                            color = cs.error,
+                            onClick = { onRequestDelete(cat) },
+                        ),
+                    ),
+                ) {
+                    MochiListRow(
+                        title = cat.name,
+                        chevron = true,
+                        leading = { MochiLucideIcon(cat.iconName) },
+                        onClick = { onEdit(cat) },
+                        modifier = Modifier.testTag("custom_category_row_${cat.id}"),
+                    )
+                }
+            }
+            MochiListButton(
+                text = "新建${selectedType.label}分类",
+                onClick = onAdd,
+                modifier = Modifier.testTag("add_custom_category_button"),
+            )
+        }
+        MochiListSection(header = "内置分类", footer = "内置分类不可编辑或删除。") {
+            val builtIn = LedgerCatalog.categoriesFor(selectedType)
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp)) {
+                builtIn.chunked(4).forEach { row ->
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        row.forEach { cat ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                            ) {
+                                LedgerIconBadge(iconName = cat.iconName, size = 38.dp, iconSize = 18.dp, cornerRadius = 11.dp)
+                                Spacer(modifier = Modifier.height(5.dp))
+                                Text(cat.name, style = MochiTheme.textStyles.footnote, color = cs.onSurfaceVariant, maxLines = 1)
+                            }
+                        }
+                        repeat(4 - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryEditorRoute(
+    editing: LedgerCategory?,
+    type: TransactionType,
+    onBack: () -> Unit,
+    onSave: (String?, String, TransactionType, String, String) -> Unit,
+) {
+    val cs = MochiTheme.colorScheme
+    var name by remember(editing) { mutableStateOf(editing?.name ?: "") }
+    var iconKey by remember(editing) { mutableStateOf(editing?.iconKey ?: LedgerCatalog.customIconOptions.first().key) }
+    var showError by remember { mutableStateOf(false) }
+    val colorHex = editing?.colorHex ?: LedgerCatalog.customColorHexPalette.first()
+    val previewIconName = LedgerCatalog.iconNameForKey(iconKey)
+
+    MochiSheetScaffold(
+        header = {
+            MochiSheetHeader(
+                title = if (editing == null) "新建${type.label}分类" else "编辑分类",
+                navigationIcon = { MochiBackButton(onClick = onBack) },
+                actions = {
+                    MochiBarButton(
+                        text = stringResource(R.string.action_save),
+                        navId = PrimaryActionNavId,
+                        onClick = {
+                            val trimmed = name.trim()
+                            if (trimmed.isEmpty()) showError = true else onSave(editing?.id, trimmed, type, iconKey, colorHex)
+                        },
+                        modifier = Modifier.testTag("custom_category_save_button"),
+                    )
+                },
+            )
+        },
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        ) {
+            LedgerIconBadge(
+                iconName = previewIconName,
+                selected = true,
+                size = 64.dp,
+                iconSize = 30.dp,
+                cornerRadius = 18.dp,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            MochiBlurText(
+                text = name.trim().ifEmpty { "分类名称" },
+                style = MochiTheme.textStyles.titleMedium.emphasized(),
+                color = if (name.isBlank()) cs.onSurfaceVariant else cs.onSurface,
+            )
+        }
+        MochiListSection(header = stringResource(R.string.custom_cat_name_label)) {
+            MochiListTextFieldRow(
+                value = name,
+                onValueChange = { if (it.length <= 20) { name = it; showError = false } },
+                label = "名称",
+                placeholder = "如：咖啡、宠物、健身",
+                modifier = Modifier.testTag("custom_category_name_input"),
+            )
+        }
+        MochiBlurVisibility(visible = showError) {
+            Text(
+                text = "请输入分类名称",
+                style = MochiTheme.textStyles.footnote,
+                color = cs.error,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+        MochiListSection(header = stringResource(R.string.custom_cat_pick_icon)) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp)) {
+                LedgerCatalog.customIconOptions.chunked(4).forEach { row ->
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        row.forEach { opt ->
+                            LedgerIconTile(
+                                iconName = opt.iconName,
+                                label = opt.label,
+                                selected = iconKey == opt.key,
+                                onClick = { iconKey = opt.key },
+                                modifier = Modifier.weight(1f),
+                                testTag = "custom_icon_${opt.key}",
+                            )
+                        }
+                        repeat(4 - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun CategoryBudgetDialog(
+    state: MochiSheetState,
     expenseCategories: List<LedgerCategory>,
     editingBudget: CategoryBudgetProgress?,
     onDismiss: () -> Unit,
-    onSave: (categoryId: String, limitCents: Long) -> Unit,
+    onSave: (String, Long) -> Unit,
     onDelete: ((String) -> Unit)? = null,
 ) {
     var selectedCategoryId by remember(editingBudget) {
@@ -402,130 +327,89 @@ fun CategoryBudgetDialog(
         )
     }
     var showError by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    val presets = remember { listOf(500L, 1000L, 2000L, 3000L) }
+    val rowState = rememberLazyListState()
 
-    val presets = listOf(500L, 1000L, 2000L, 3000L)
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Text(
-                text = stringResource(R.string.cat_budget_dialog_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
+    LedgerFormSheet(
+        state = state,
+        title = if (editingBudget == null) stringResource(R.string.cat_budget_dialog_title) else "${editingBudget.category.name}预算",
+        onDismiss = onDismiss,
+        primaryLabel = stringResource(R.string.action_save),
+        primaryTestTag = "cat_budget_save_button",
+        errorMessage = if (showError) stringResource(R.string.error_invalid_amount) else null,
+        deleteLabel = if (editingBudget != null && onDelete != null) "移除分类预算" else null,
+        onDelete = if (editingBudget != null && onDelete != null) ({ showDeleteConfirm = true }) else null,
+        deleteTestTag = "cat_budget_delete_button",
+        onPrimary = {
+            val cents = LedgerFormatters.parseYuanToCents(amountText)
+            if (cents != null) {
+                onSave(selectedCategoryId, cents)
+                state.hide()
+            } else {
+                showError = true
+            }
         },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (editingBudget == null) {
-                    Text(
-                        text = stringResource(R.string.sheet_category_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(expenseCategories, key = { it.id }) { cat ->
-                            FilterChip(
-                                selected = selectedCategoryId == cat.id,
-                                onClick = { selectedCategoryId = cat.id },
-                                label = { Text(cat.name) },
-                            )
-                        }
-                    }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(editingBudget.category.color.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = editingBudget.category.icon,
-                                contentDescription = null,
-                                tint = editingBudget.category.color,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = editingBudget.category.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { raw ->
-                        if (raw.length <= 10 && raw.all { it.isDigit() || it == '.' }) {
-                            amountText = raw
-                            showError = false
-                        }
-                    },
-                    label = { Text(stringResource(R.string.cat_budget_limit_label)) },
-                    prefix = { Text("¥ ") },
-                    singleLine = true,
-                    isError = showError,
-                    supportingText = if (showError) {
-                        { Text(stringResource(R.string.error_invalid_amount)) }
-                    } else null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("cat_budget_amount_input"),
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (editingBudget == null) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MochiListSectionHeader(text = stringResource(R.string.sheet_category_label))
+                LazyRow(
+                    state = rowState,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth().mochiScrollFadeMask(rowState, extent = 16.dp, vertical = false),
                 ) {
-                    presets.forEach { yuan ->
-                        FilterChip(
-                            selected = amountText == yuan.toString(),
-                            onClick = {
-                                amountText = yuan.toString()
-                                showError = false
-                            },
-                            label = { Text("¥$yuan") },
+                    items(expenseCategories, key = { it.id }) { cat ->
+                        LedgerIconTile(
+                            iconName = cat.iconName,
+                            label = cat.name,
+                            selected = selectedCategoryId == cat.id,
+                            onClick = { selectedCategoryId = cat.id },
+                            modifier = Modifier.width(72.dp),
                         )
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val cents = LedgerFormatters.parseYuanToCents(amountText)
-                    if (cents != null) {
-                        onSave(selectedCategoryId, cents)
-                    } else {
-                        showError = true
+        }
+        MochiListSection(
+            header = stringResource(R.string.cat_budget_limit_label),
+            footer = editingBudget?.let { "本月已用 ${LedgerFormatters.formatYuan(it.spentCents)}" },
+        ) {
+            MochiListTextFieldRow(
+                value = amountText,
+                onValueChange = { raw ->
+                    if (raw.length <= 12 && raw.all { it.isDigit() || it == '.' }) {
+                        amountText = raw
+                        showError = false
                     }
                 },
-                modifier = Modifier.testTag("cat_budget_save_button"),
-            ) {
-                Text(stringResource(R.string.action_save))
+                label = "限额",
+                placeholder = "0.00",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.testTag("cat_budget_amount_input"),
+            )
+        }
+        MochiChipGroup(wrap = true, contentPadding = PaddingValues(0.dp)) {
+            presets.forEach { yuan ->
+                MochiChip(
+                    label = "¥$yuan",
+                    selected = amountText == yuan.toString(),
+                    onClick = { amountText = yuan.toString(); showError = false },
+                )
             }
+        }
+    }
+
+    LedgerConfirmDialog(
+        visible = showDeleteConfirm && editingBudget != null && onDelete != null,
+        title = "移除「${editingBudget?.category?.name.orEmpty()}」预算？",
+        body = "移除后不再追踪该分类的月度上限，已记录的账单不受影响。",
+        confirmLabel = "移除",
+        onConfirm = {
+            showDeleteConfirm = false
+            editingBudget?.let { onDelete?.invoke(it.docId) }
+            state.hide()
         },
-        dismissButton = {
-            if (editingBudget != null && onDelete != null) {
-                TextButton(
-                    onClick = { onDelete(editingBudget.docId) },
-                    modifier = Modifier.testTag("cat_budget_delete_button"),
-                ) {
-                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
-                }
-            }
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
+        onDismiss = { showDeleteConfirm = false },
     )
 }

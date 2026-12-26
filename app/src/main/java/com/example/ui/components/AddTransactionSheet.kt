@@ -1,57 +1,26 @@
 package com.example.ui.components
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Backspace
-import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -60,50 +29,69 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.LedgerCatalog
 import com.example.data.LedgerCategory
-import com.example.data.LedgerDateUtils
 import com.example.data.LedgerFormatters
 import com.example.data.TransactionRecord
 import com.example.data.TransactionType
-import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.LedgerAmountDisplay
 import com.example.ui.theme.LocalLedgerColors
+import com.example.ui.theme.tabular
+import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiChipGroup
+import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSheet
+import ui.feice.mochi.basic.MochiSheetHeader
+import ui.feice.mochi.basic.MochiSheetState
+import ui.feice.mochi.basic.MochiTextField
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.effect.content.MochiBlurText
+import ui.feice.mochi.effect.content.MochiBlurVisibility
+import ui.feice.mochi.effect.content.MochiRoomAxis
+import ui.feice.mochi.effect.content.MochiRoomVisibility
+import ui.feice.mochi.effect.elastic.mochiPressDeform
+import ui.feice.mochi.effect.glow.mochiPressGlow
+import ui.feice.mochi.effect.glow.rememberMochiGlowState
+import ui.feice.mochi.icons.MochiLucideIcon
+import ui.feice.mochi.list.MochiListSectionHeader
+import ui.feice.mochi.picker.MochiDate
+import ui.feice.mochi.picker.MochiDateField
+import ui.feice.mochi.shape.MochiRoundedRectangle
+import ui.feice.mochi.theme.MochiDefaults
+import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.theme.emphasized
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Calendar
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddTransactionSheet(
+    state: MochiSheetState,
     editingRecord: TransactionRecord?,
     initialType: TransactionType = TransactionType.EXPENSE,
     customCategories: List<LedgerCategory>,
     accountNames: List<String>,
+    defaultAccountName: String? = null,
     isSaving: Boolean,
     onDismiss: () -> Unit,
-    onSave: (
-        existingId: String?,
-        type: TransactionType,
-        amountCents: Long,
-        categoryId: String,
-        note: String,
-        accountName: String,
-        occurredAtMillis: Long,
-        toAccountName: String?,
-    ) -> Unit,
+    onSave: (String?, TransactionType, Long, String, String, String, Long, String?) -> Unit,
     onDelete: ((String) -> Unit)? = null,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val semanticColors = LocalLedgerColors.current
+    val cs = MochiTheme.colorScheme
+    val semantic = LocalLedgerColors.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val resolvedAccounts = accountNames.ifEmpty { LedgerCatalog.accounts }
 
     var selectedType by remember(editingRecord, initialType) {
@@ -111,13 +99,11 @@ fun AddTransactionSheet(
     }
     var selectedCategoryId by remember(editingRecord, initialType) {
         val startType = editingRecord?.resolvedType() ?: initialType
-        mutableStateOf(
-            editingRecord?.categoryId
-                ?: LedgerCatalog.categoriesFor(startType, customCategories).first().id
-        )
+        mutableStateOf(editingRecord?.categoryId ?: LedgerCatalog.categoriesFor(startType, customCategories).first().id)
     }
-    var selectedAccount by remember(editingRecord) {
-        mutableStateOf(editingRecord?.accountName ?: resolvedAccounts.first())
+    var selectedAccount by remember(editingRecord, defaultAccountName) {
+        val preferred = defaultAccountName?.takeIf { it in resolvedAccounts }
+        mutableStateOf(editingRecord?.accountName ?: preferred ?: resolvedAccounts.first())
     }
     var selectedToAccount by remember(editingRecord) {
         mutableStateOf(
@@ -126,677 +112,366 @@ fun AddTransactionSheet(
                 ?: resolvedAccounts.last()
         )
     }
-    var noteText by remember(editingRecord) {
-        mutableStateOf(editingRecord?.note ?: "")
-    }
-    var occurredAtMillis by remember(editingRecord) {
-        mutableLongStateOf(editingRecord?.occurredAtMillis ?: System.currentTimeMillis())
-    }
+    var noteText by remember(editingRecord) { mutableStateOf(editingRecord?.note ?: "") }
+    var occurredAtMillis by remember(editingRecord) { mutableLongStateOf(editingRecord?.occurredAtMillis ?: System.currentTimeMillis()) }
     var expression by remember(editingRecord) {
         mutableStateOf(
             if (editingRecord != null && editingRecord.amountCents > 0L) {
                 LedgerFormatters.formatCompactYuan(editingRecord.amountCents).replace(",", "")
-            } else {
-                ""
-            }
+            } else ""
         )
     }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var showDatePicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    BackHandler(onBack = onDismiss)
-
     val categories = LedgerCatalog.categoriesFor(selectedType, customCategories)
+    val typeLabels = remember { persistentListOf("支出", "收入", "转账") }
     val accentColor by animateColorAsState(
         targetValue = when (selectedType) {
-            TransactionType.EXPENSE -> semanticColors.expense
-            TransactionType.INCOME -> semanticColors.income
-            TransactionType.TRANSFER -> semanticColors.transfer
+            TransactionType.EXPENSE -> semantic.expense
+            TransactionType.INCOME -> semantic.income
+            TransactionType.TRANSFER -> semantic.transfer
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "sheet_accent",
+        label = "add_sheet_accent",
     )
+    val currentDate = remember(occurredAtMillis) { millisToMochiDate(occurredAtMillis) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 10.dp, bottom = 2.dp)
-                    .width(40.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(semanticColors.cardBorder),
-            )
-        },
-    ) {
+    MochiSheet(state = state, onDismiss = onDismiss) {
+        MochiSheetHeader(
+            title = if (editingRecord == null) stringResource(R.string.sheet_title_add) else stringResource(R.string.sheet_title_edit),
+            navigationIcon = {
+                MochiBarIconButton(
+                    onClick = { state.hide() },
+                    modifier = Modifier.testTag("sheet_close_button"),
+                ) {
+                    MochiLucideIcon("x", optical = false, contentDescription = stringResource(R.string.action_close))
+                }
+            },
+            actions = if (editingRecord != null && onDelete != null) {
+                {
+                    MochiBarIconButton(
+                        onClick = { showDeleteConfirm = true },
+                        modifier = Modifier.testTag("sheet_delete_button"),
+                    ) {
+                        MochiLucideIcon("trash", tint = cs.error, contentDescription = stringResource(R.string.action_delete))
+                    }
+                }
+            } else null,
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(top = 6.dp),
         ) {
-            // Top bar: Close, Expense/Income/Transfer Toggle, Delete
+            MochiSegmentedControl(
+                selectedIndex = TransactionType.entries.indexOf(selectedType).coerceAtLeast(0),
+                onSelect = { idx ->
+                    val next = TransactionType.entries[idx]
+                    if (selectedType != next) {
+                        selectedType = next
+                        selectedCategoryId = LedgerCatalog.categoriesFor(next, customCategories).first().id
+                        errorMessage = null
+                    }
+                },
+                items = typeLabels,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            )
+
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("sheet_close_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.action_close),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, semanticColors.cardBorder),
-                ) {
-                    Row(modifier = Modifier.padding(4.dp)) {
-                        TransactionType.entries.forEach { type ->
-                            val isSelected = selectedType == type
-                            val pillBg by animateColorAsState(
-                                targetValue = when {
-                                    !isSelected -> Color.Transparent
-                                    type == TransactionType.EXPENSE -> semanticColors.expense
-                                    type == TransactionType.INCOME -> semanticColors.income
-                                    else -> semanticColors.transfer
-                                },
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                label = "type_pill_bg",
-                            )
-                            val pillFg = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(pillBg)
-                                    .clickable {
-                                        if (selectedType != type) {
-                                            selectedType = type
-                                            selectedCategoryId = LedgerCatalog.categoriesFor(type, customCategories).first().id
-                                            errorMessage = null
-                                        }
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 7.dp)
-                                    .testTag("type_toggle_${type.name.lowercase()}"),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = type.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = pillFg,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (editingRecord != null && onDelete != null) {
-                    IconButton(
-                        onClick = { showDeleteConfirm = true },
-                        modifier = Modifier.testTag("sheet_delete_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = stringResource(R.string.action_delete),
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                } else {
-                    Spacer(modifier = Modifier.size(48.dp))
-                }
-            }
-
-            // Sculptural Amount Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    MochiBlurVisibility(visible = errorMessage != null) {
+                        if (errorMessage != null) {
+                            Text(errorMessage!!, style = MochiTheme.textStyles.footnote, color = cs.error)
+                        }
+                    }
                     Text(
-                        text = errorMessage
-                            ?: if (editingRecord == null) stringResource(R.string.sheet_title_add)
-                            else stringResource(R.string.sheet_title_edit),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    SplitAmountText(
-                        formattedAmount = "¥${expression.ifEmpty { "0.00" }}",
-                        style = LedgerAmountDisplay,
+                        text = "¥${expression.ifEmpty { "0.00" }}",
+                        style = MochiTheme.textStyles.displaySmall.tabular(),
                         color = accentColor,
+                        maxLines = 1,
+                        minFontScale = 0.65f,
                         modifier = Modifier.testTag("sheet_amount_display"),
                     )
                 }
-
-                Surface(
-                    onClick = { showDatePicker = true },
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, semanticColors.cardBorder),
+                MochiDateField(
+                    date = currentDate,
+                    onDateChange = { picked -> occurredAtMillis = mergeDateIntoMillis(picked, occurredAtMillis) },
                     modifier = Modifier.testTag("sheet_date_button"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CalendarToday,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = LedgerDateUtils.formatChipDate(occurredAtMillis),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
+                )
             }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 20.dp),
-                color = semanticColors.cardBorder,
-            )
 
             if (selectedType == TransactionType.TRANSFER) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.sheet_from_account),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(resolvedAccounts) { account ->
-                            FilterChip(
-                                selected = selectedAccount == account,
-                                onClick = {
-                                    selectedAccount = account
-                                    errorMessage = null
-                                },
-                                label = { Text(account, style = MaterialTheme.typography.labelMedium) },
-                            )
+                    MochiListSectionHeader(text = stringResource(R.string.sheet_from_account), modifier = Modifier.padding(horizontal = 16.dp))
+                    MochiChipGroup {
+                        resolvedAccounts.forEach { acc ->
+                            MochiChip(label = acc, selected = selectedAccount == acc, onClick = { selectedAccount = acc; errorMessage = null })
                         }
                     }
-
-                    Text(
-                        text = stringResource(R.string.sheet_to_account),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(resolvedAccounts) { account ->
-                            FilterChip(
-                                selected = selectedToAccount == account,
-                                onClick = {
-                                    selectedToAccount = account
-                                    errorMessage = null
-                                },
-                                label = { Text(account, style = MaterialTheme.typography.labelMedium) },
-                            )
+                    MochiListSectionHeader(text = stringResource(R.string.sheet_to_account), modifier = Modifier.padding(horizontal = 16.dp))
+                    MochiChipGroup {
+                        resolvedAccounts.forEach { acc ->
+                            MochiChip(label = acc, selected = selectedToAccount == acc, onClick = { selectedToAccount = acc; errorMessage = null })
                         }
                     }
                 }
             } else {
-                // Squircle Category 4-column grid
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(166.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth().height(168.dp),
                 ) {
-                    items(categories, key = { it.id }) { category ->
-                        val isSelected = selectedCategoryId == category.id
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { selectedCategoryId = category.id }
-                                .padding(vertical = 4.dp)
-                                .testTag("category_${category.id}"),
-                        ) {
-                            SquircleIconBadge(
-                                icon = category.icon,
-                                tint = category.color,
-                                contentDescription = category.name,
-                                size = 44.dp,
-                                iconSize = 21.dp,
-                                cornerRadius = 15.dp,
-                                filled = isSelected,
-                            )
-                            Spacer(modifier = Modifier.height(5.dp))
-                            Text(
-                                text = category.name,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) MaterialTheme.colorScheme.onSurface
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                    items(categories, key = { it.id }) { cat ->
+                        LedgerIconTile(
+                            iconName = cat.iconName,
+                            label = cat.name,
+                            selected = selectedCategoryId == cat.id,
+                            onClick = { selectedCategoryId = cat.id },
+                            testTag = "category_${cat.id}",
+                        )
                     }
                 }
-
-                // Payment Account horizontal chips
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    items(resolvedAccounts) { account ->
-                        val selected = selectedAccount == account
-                        Surface(
-                            onClick = { selectedAccount = account },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                                else semanticColors.cardBorder,
-                            ),
-                        ) {
-                            Text(
-                                text = account,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-                            )
-                        }
+                Spacer(modifier = Modifier.height(6.dp))
+                MochiChipGroup {
+                    resolvedAccounts.forEach { acc ->
+                        MochiChip(label = acc, selected = selectedAccount == acc, onClick = { selectedAccount = acc })
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
-
-            OutlinedTextField(
+            MochiTextField(
                 value = noteText,
                 onValueChange = { if (it.length <= 120) noteText = it },
-                placeholder = {
-                    Text(
-                        stringResource(R.string.sheet_note_placeholder),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    )
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedBorderColor = semanticColors.cardBorder,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .testTag("sheet_note_input"),
+                placeholder = stringResource(R.string.sheet_note_placeholder),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); keyboardController?.hide() }),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("sheet_note_input"),
             )
-
             Spacer(modifier = Modifier.height(12.dp))
-
             val hasOperator = expression.contains("+") || expression.drop(1).contains("-")
-
-            // Tactile Warm Linen Keypad Tray
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                    .border(
-                        width = 1.dp,
-                        color = semanticColors.cardBorder.copy(alpha = 0.75f),
-                        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                    )
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                KeypadRow(
-                    keys = listOf("7", "8", "9"),
-                    actionLabel = "⌫",
-                    isActionIcon = true,
-                    onKey = { key ->
-                        errorMessage = null
-                        expression = appendExpressionKey(expression, key)
-                    },
-                    onAction = {
-                        errorMessage = null
-                        if (expression.isNotEmpty()) expression = expression.dropLast(1)
-                    },
-                )
-                KeypadRow(
-                    keys = listOf("4", "5", "6"),
-                    actionLabel = "+",
-                    onKey = { key ->
-                        errorMessage = null
-                        expression = appendExpressionKey(expression, key)
-                    },
-                    onAction = {
-                        errorMessage = null
-                        expression = appendOperator(expression, '+')
-                    },
-                )
-                KeypadRow(
-                    keys = listOf("1", "2", "3"),
-                    actionLabel = "-",
-                    onKey = { key ->
-                        errorMessage = null
-                        expression = appendExpressionKey(expression, key)
-                    },
-                    onAction = {
-                        errorMessage = null
-                        expression = appendOperator(expression, '-')
-                    },
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+            MochiRoomVisibility(visible = !imeVisible, axis = MochiRoomAxis.Vertical) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    KeypadButton(
-                        label = ".",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            errorMessage = null
-                            expression = appendDecimal(expression)
-                        },
+                    KeypadRow(
+                        keys = listOf("7", "8", "9"),
+                        actionLabel = "退格",
+                        isBackspace = true,
+                        onKey = { errorMessage = null; expression = appendExpressionKey(expression, it) },
+                        onAction = { errorMessage = null; if (expression.isNotEmpty()) expression = expression.dropLast(1) },
                     )
-                    KeypadButton(
-                        label = "0",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            errorMessage = null
-                            expression = appendExpressionKey(expression, "0")
-                        },
+                    KeypadRow(
+                        keys = listOf("4", "5", "6"),
+                        actionLabel = "+",
+                        onKey = { errorMessage = null; expression = appendExpressionKey(expression, it) },
+                        onAction = { errorMessage = null; expression = appendOperator(expression, '+') },
                     )
-                    KeypadButton(
-                        label = "清零",
-                        isUtility = true,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            errorMessage = null
-                            expression = ""
-                        },
+                    KeypadRow(
+                        keys = listOf("1", "2", "3"),
+                        actionLabel = "-",
+                        onKey = { errorMessage = null; expression = appendExpressionKey(expression, it) },
+                        onAction = { errorMessage = null; expression = appendOperator(expression, '-') },
                     )
-                    Button(
-                        onClick = {
-                            val evaluated = evaluateExpressionToCents(expression)
-                            if (hasOperator) {
-                                if (evaluated != null) {
-                                    expression = LedgerFormatters.formatCompactYuan(evaluated).replace(",", "")
-                                    errorMessage = null
-                                } else {
-                                    errorMessage = "请输入大于 0 的有效金额"
-                                }
-                            } else {
-                                when {
-                                    evaluated == null -> errorMessage = "请输入大于 0 的有效金额"
-                                    selectedType == TransactionType.TRANSFER && selectedAccount == selectedToAccount -> {
-                                        errorMessage = "转出与转入账户不能相同"
-                                    }
-                                    else -> onSave(
-                                        editingRecord?.id,
-                                        selectedType,
-                                        evaluated,
-                                        if (selectedType == TransactionType.TRANSFER) "transfer" else selectedCategoryId,
-                                        noteText,
-                                        selectedAccount,
-                                        occurredAtMillis,
-                                        if (selectedType == TransactionType.TRANSFER) selectedToAccount else null,
-                                    )
-                                }
-                            }
-                        },
-                        enabled = !isSaving,
-                        shape = RoundedCornerShape(15.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accentColor,
-                            contentColor = Color.White,
-                        ),
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .testTag("sheet_save_button"),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (isSaving) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = Color.White,
-                                strokeWidth = 2.dp,
-                            )
-                        } else if (hasOperator) {
-                            Text(
-                                text = "=",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontFamily = JetBrainsMonoFamily,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = stringResource(R.string.action_save),
-                                modifier = Modifier.size(19.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.action_save),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
+                        KeypadKey(label = ".", modifier = Modifier.weight(1f)) {
+                            errorMessage = null; expression = appendDecimal(expression)
                         }
+                        KeypadKey(label = "0", modifier = Modifier.weight(1f)) {
+                            errorMessage = null; expression = appendExpressionKey(expression, "0")
+                        }
+                        KeypadKey(label = "清零", isUtility = true, modifier = Modifier.weight(1f)) {
+                            errorMessage = null; expression = ""
+                        }
+                        KeypadSaveKey(
+                            hasOperator = hasOperator,
+                            isSaving = isSaving,
+                            modifier = Modifier.weight(1f).testTag("sheet_save_button"),
+                            onClick = {
+                                val evaluated = evaluateExpressionToCents(expression)
+                                if (hasOperator) {
+                                    if (evaluated != null) {
+                                        expression = LedgerFormatters.formatCompactYuan(evaluated).replace(",", "")
+                                        errorMessage = null
+                                    } else {
+                                        errorMessage = "请输入大于 0 的有效金额"
+                                    }
+                                } else {
+                                    when {
+                                        evaluated == null -> errorMessage = "请输入大于 0 的有效金额"
+                                        selectedType == TransactionType.TRANSFER && selectedAccount == selectedToAccount -> {
+                                            errorMessage = "转出与转入账户不能相同"
+                                        }
+                                        else -> {
+                                            onSave(
+                                                editingRecord?.id,
+                                                selectedType,
+                                                evaluated,
+                                                if (selectedType == TransactionType.TRANSFER) "transfer" else selectedCategoryId,
+                                                noteText,
+                                                selectedAccount,
+                                                occurredAtMillis,
+                                                if (selectedType == TransactionType.TRANSFER) selectedToAccount else null,
+                                            )
+                                            state.hide()
+                                        }
+                                    }
+                                }
+                            },
+                        )
                     }
                 }
             }
         }
     }
 
-    if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = occurredAtMillis)
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        datePickerState.selectedDateMillis?.let { pickedUtc ->
-                            val pickedCal = Calendar.getInstance().apply { timeInMillis = pickedUtc }
-                            val currentCal = Calendar.getInstance().apply { timeInMillis = occurredAtMillis }
-                            currentCal.set(
-                                pickedCal.get(Calendar.YEAR),
-                                pickedCal.get(Calendar.MONTH),
-                                pickedCal.get(Calendar.DAY_OF_MONTH),
-                            )
-                            occurredAtMillis = currentCal.timeInMillis
-                        }
-                        showDatePicker = false
-                    }
-                ) {
-                    Text(stringResource(R.string.action_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-
-    if (showDeleteConfirm && editingRecord != null && onDelete != null) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            shape = RoundedCornerShape(24.dp),
-            title = { Text(stringResource(R.string.sheet_delete_confirm_title)) },
-            text = { Text(stringResource(R.string.sheet_delete_confirm_body)) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDeleteConfirm = false
-                        onDelete(editingRecord.id)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                    ),
-                ) {
-                    Text(stringResource(R.string.action_delete))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-        )
-    }
+    LedgerConfirmDialog(
+        visible = showDeleteConfirm && editingRecord != null && onDelete != null,
+        title = stringResource(R.string.sheet_delete_confirm_title),
+        body = stringResource(R.string.sheet_delete_confirm_body),
+        confirmLabel = stringResource(R.string.action_delete),
+        onConfirm = {
+            showDeleteConfirm = false
+            editingRecord?.let { onDelete?.invoke(it.id) }
+            state.hide()
+        },
+        onDismiss = { showDeleteConfirm = false },
+    )
 }
 
 @Composable
 private fun KeypadRow(
     keys: List<String>,
     actionLabel: String,
-    isActionIcon: Boolean = false,
+    isBackspace: Boolean = false,
     onKey: (String) -> Unit,
     onAction: () -> Unit,
 ) {
-    val semanticColors = LocalLedgerColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        keys.forEach { key -> KeypadKey(label = key, modifier = Modifier.weight(1f)) { onKey(key) } }
+        KeypadKey(label = actionLabel, isUtility = true, isBackspace = isBackspace, modifier = Modifier.weight(1f), onClick = onAction)
+    }
+}
+
+@Composable
+private fun KeypadKey(
+    label: String,
+    modifier: Modifier = Modifier,
+    isUtility: Boolean = false,
+    isBackspace: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val cs = MochiTheme.colorScheme
+    val shape = MochiRoundedRectangle(14.dp)
+    val glow = rememberMochiGlowState()
+    val container = if (isUtility) MochiDefaults.fill() else MochiDefaults.groupedContainer()
+
+    Box(
+        modifier = modifier
+            .height(50.dp)
+            .mochiPressDeform()
+            .background(container, shape)
+            .mochiPressGlow(glow, shape)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        keys.forEach { key ->
-            KeypadButton(
-                label = key,
-                modifier = Modifier.weight(1f),
-                onClick = { onKey(key) },
+        if (isBackspace) {
+            MochiLucideIcon("delete", tint = cs.onSurface, size = 20.dp, contentDescription = label)
+        } else {
+            Text(
+                text = label,
+                style = if (isUtility) MochiTheme.textStyles.body.emphasized() else MochiTheme.textStyles.titleMedium.tabular(),
+                color = cs.onSurface,
             )
-        }
-        Surface(
-            onClick = onAction,
-            shape = RoundedCornerShape(15.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, semanticColors.cardBorder),
-            modifier = Modifier
-                .weight(1f)
-                .height(50.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (isActionIcon) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                        contentDescription = actionLabel,
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                } else {
-                    Text(
-                        text = actionLabel,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontFamily = JetBrainsMonoFamily,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun KeypadButton(
-    label: String,
-    isUtility: Boolean = false,
+private fun KeypadSaveKey(
+    hasOperator: Boolean,
+    isSaving: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val semanticColors = LocalLedgerColors.current
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(15.dp),
-        color = if (isUtility) MaterialTheme.colorScheme.surfaceContainerLow
-        else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, semanticColors.cardBorder),
-        shadowElevation = if (semanticColors.isDark) 0.dp else 1.dp,
+    val cs = MochiTheme.colorScheme
+    val shape = MochiRoundedRectangle(14.dp)
+    val glow = rememberMochiGlowState()
+    Box(
         modifier = modifier
             .height(50.dp)
-            .testTag("keypad_$label"),
+            .mochiPressDeform()
+            .background(cs.primary, shape)
+            .mochiPressGlow(glow, shape)
+            .clickable(
+                enabled = !isSaving,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                style = if (isUtility) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
-                fontFamily = if (isUtility) null else JetBrainsMonoFamily,
-                fontWeight = if (isUtility) FontWeight.SemiBold else FontWeight.Bold,
-                color = if (isUtility) MaterialTheme.colorScheme.onSurfaceVariant
-                else MaterialTheme.colorScheme.onSurface,
+        if (isSaving) {
+            MochiActivityIndicator(size = 20.dp, color = cs.onPrimary)
+        } else {
+            MochiBlurText(
+                text = if (hasOperator) "=" else stringResource(R.string.action_save),
+                style = MochiTheme.textStyles.body.emphasized(),
+                color = cs.onPrimary,
             )
         }
     }
 }
 
-private fun appendExpressionKey(current: String, digit: String): String {
-    if (current.length >= 16) return current
-    val lastTerm = current.substringAfterLast('+').substringAfterLast('-')
-    if (lastTerm.contains('.')) {
-        val decimals = lastTerm.substringAfter('.')
-        if (decimals.length >= 2) return current
-    }
-    if (lastTerm == "0" && digit == "0") return current
-    return current + digit
+private fun millisToMochiDate(millis: Long): MochiDate {
+    val cal = Calendar.getInstance().apply { timeInMillis = millis }
+    return MochiDate(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
 }
 
-private fun appendDecimal(current: String): String {
-    if (current.length >= 15) return current
-    val lastTerm = current.substringAfterLast('+').substringAfterLast('-')
-    if (lastTerm.contains('.')) return current
-    return if (lastTerm.isEmpty()) "${current}0." else "$current."
+private fun mergeDateIntoMillis(date: MochiDate, baseMillis: Long): Long {
+    val cal = Calendar.getInstance().apply { timeInMillis = baseMillis }
+    cal.set(Calendar.YEAR, date.year)
+    cal.set(Calendar.MONTH, date.month - 1)
+    cal.set(Calendar.DAY_OF_MONTH, date.day)
+    return cal.timeInMillis
 }
 
-private fun appendOperator(current: String, op: Char): String {
-    if (current.isEmpty()) return current
-    val last = current.last()
-    if (last == '+' || last == '-' || last == '.') {
-        return current.dropLast(1) + op
-    }
-    val evaluated = evaluateExpressionToCents(current)
-    return if (evaluated != null) {
-        LedgerFormatters.formatCompactYuan(evaluated).replace(",", "") + op
-    } else {
-        current + op
-    }
+private fun appendExpressionKey(expr: String, digit: String): String {
+    if (expr.length >= 16) return expr
+    val lastTerm = expr.split('+', '-').lastOrNull().orEmpty()
+    val dotIndex = lastTerm.indexOf('.')
+    if (dotIndex >= 0 && lastTerm.length - dotIndex - 1 >= 2) return expr
+    if (lastTerm == "0") return expr.dropLast(1) + digit
+    return expr + digit
+}
+
+private fun appendDecimal(expr: String): String {
+    val lastTerm = expr.split('+', '-').lastOrNull().orEmpty()
+    if (lastTerm.contains('.')) return expr
+    return if (lastTerm.isEmpty()) "${expr}0." else "$expr."
+}
+
+private fun appendOperator(expr: String, op: Char): String {
+    if (expr.isEmpty()) return expr
+    if (expr.last() == '+' || expr.last() == '-' || expr.last() == '.') return expr.dropLast(1) + op
+    return expr + op
 }
 
 private fun evaluateExpressionToCents(expr: String): Long? {
@@ -805,30 +480,24 @@ private fun evaluateExpressionToCents(expr: String): Long? {
     return try {
         var total = BigDecimal.ZERO
         var sign = 1
-        var token = StringBuilder()
-
-        fun flushToken() {
+        val token = StringBuilder()
+        fun flush() {
             if (token.isNotEmpty()) {
                 val value = BigDecimal(token.toString())
-                total = if (sign >= 0) total.add(value) else total.subtract(value)
-                token = StringBuilder()
+                total = if (sign > 0) total.add(value) else total.subtract(value)
+                token.clear()
             }
         }
-
-        for (i in cleaned.indices) {
-            val ch = cleaned[i]
-            if (ch == '+' || (ch == '-' && i > 0)) {
-                flushToken()
+        cleaned.forEachIndexed { idx, ch ->
+            if ((ch == '+' || ch == '-') && idx > 0) {
+                flush()
                 sign = if (ch == '+') 1 else -1
             } else {
                 token.append(ch)
             }
         }
-        flushToken()
-
-        val cents = total.multiply(BigDecimal(100))
-            .setScale(0, RoundingMode.HALF_UP)
-            .longValueExact()
+        flush()
+        val cents = total.multiply(BigDecimal(100)).setScale(0, RoundingMode.HALF_UP).longValueExact()
         if (cents in 1L..100_000_000_000L) cents else null
     } catch (_: Exception) {
         null

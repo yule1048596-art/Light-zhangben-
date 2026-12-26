@@ -7,16 +7,6 @@
     <string name="nav_assets">资产</string>
     <string name="nav_profile">我的</string>
 
-    <!-- Auth -->
-    <string name="auth_title">轻账本</string>
-    <string name="auth_subtitle">把每一笔收支，温柔安放</string>
-    <string name="auth_feature_fast">极速记账，内置计算器轻松算账</string>
-    <string name="auth_feature_stats">分类预算、年度账单与日历热力图一目了然</string>
-    <string name="auth_feature_sync">云端实时同步，换机数据永不丢失</string>
-    <string name="auth_google_button">使用 Google 账号登录</string>
-    <string name="auth_signing_in">正在登录…</string>
-    <string name="auth_hero_cd">轻账本桌面记账插画</string>
-
     <!-- Common Actions -->
     <string name="action_add_record">记一笔</string>
     <string name="action_save">保存</string>
@@ -54,14 +44,14 @@
     <!-- Category Budgets -->
     <string name="cat_budget_title">分类预算</string>
     <string name="cat_budget_add">添加分类预算</string>
-    <string name="cat_budget_empty">给高频消费分类设个上限，轻松控制单项支出</string>
+    <string name="cat_budget_empty">点击右上角添加单项支出上限</string>
     <string name="cat_budget_dialog_title">设置分类预算</string>
     <string name="cat_budget_limit_label">本月限额（元）</string>
 
     <!-- Ledger & Calendar -->
     <string name="ledger_search_placeholder">搜索备注、分类或账户…</string>
-    <string name="ledger_empty_title">本月还没有记账记录</string>
-    <string name="ledger_empty_subtitle">点右下角「记一笔」，轻松记录你的每一笔收支</string>
+    <string name="ledger_empty_title">本月暂无账目</string>
+    <string name="ledger_empty_subtitle">点击底部 + 号，记下第一笔收支</string>
     <string name="ledger_empty_cd">空白账本插画</string>
     <string name="ledger_empty_search">没有找到匹配的账单记录</string>
     <string name="ledger_first_record_cta">记第一笔账</string>
@@ -77,11 +67,11 @@
     <string name="sheet_account_label">支付账户</string>
     <string name="sheet_from_account">转出账户</string>
     <string name="sheet_to_account">转入账户</string>
-    <string name="sheet_note_placeholder">添加备注（如：午餐、打车、咖啡）…</string>
+    <string name="sheet_note_placeholder">添加备注（如午餐、打车、咖啡）</string>
     <string name="sheet_date_today">今天</string>
     <string name="sheet_date_yesterday">昨天</string>
     <string name="sheet_delete_confirm_title">删除这笔账单？</string>
-    <string name="sheet_delete_confirm_body">删除后将从云端同步移除，且无法恢复。</string>
+    <string name="sheet_delete_confirm_body">删除后将从本地账本中永久移除，且无法恢复。</string>
     <string name="error_invalid_amount">请输入大于 0 的有效金额</string>
     <string name="error_same_transfer_account">转出与转入账户不能相同</string>
 
@@ -136,7 +126,7 @@
 
     <!-- Custom Categories -->
     <string name="custom_cat_manage_title">自定义分类管理</string>
-    <string name="custom_cat_manage_subtitle">新增或编辑个性化收支分类图标与颜色</string>
+    <string name="custom_cat_manage_subtitle">新增或编辑自己的收支分类与图标</string>
     <string name="custom_cat_add">新建分类</string>
     <string name="custom_cat_empty">还没有自定义分类，点上方新建一个吧</string>
     <string name="custom_cat_name_label">分类名称（最多20字）</string>
@@ -145,14 +135,18 @@
 
     <!-- Profile Screen -->
     <string name="profile_title">我的账本</string>
-    <string name="profile_cloud_synced">云端已同步</string>
+    <string name="profile_local_storage">本地离线存储</string>
     <string name="profile_total_count">累计记账</string>
     <string name="profile_active_days">记账天数</string>
     <string name="profile_total_expense">累计支出</string>
     <string name="profile_total_income">累计收入</string>
     <string name="profile_manage_budget">本月总预算管理</string>
-    <string name="profile_sign_out">退出登录</string>
-    <string name="profile_sign_out_title">确认退出登录？</string>
-    <string name="profile_sign_out_body">你的所有账单已安全保存在云端，重新登录即可恢复。</string>
-    <string name="profile_default_user">轻账本用户</string>
+    <string name="profile_edit_title">编辑账本资料</string>
+    <string name="profile_edit_cd">编辑账本资料</string>
+    <string name="profile_name_label">账本昵称</string>
+    <string name="profile_subtitle_label">账本签名</string>
+    <string name="profile_clear_data">清空本地数据</string>
+    <string name="profile_clear_data_title">确认清空所有本地数据？</string>
+    <string name="profile_clear_data_body">此操作将永久删除本机所有账单、预算、账户、自定义分类与周期账单，且无法恢复。</string>
+    <string name="profile_default_user">轻账本</string>
 </resources>
