@@ -27,8 +27,8 @@ fun BudgetDialog(
     yearMonth: String,
     currentLimitCents: Long?,
     onDismiss: () -> Unit,
-    onSave: (Long) -> Unit,
-    onClear: () -> Unit,
+    onSave: (Long, () -> Unit) -> Unit,
+    onClear: (() -> Unit) -> Unit,
 ) {
     var inputText by remember(currentLimitCents) {
         mutableStateOf(
@@ -55,8 +55,7 @@ fun BudgetDialog(
         onPrimary = {
             val cents = LedgerFormatters.parseYuanToCents(inputText)
             if (cents != null) {
-                onSave(cents)
-                state.hide()
+                onSave(cents) { state.hide() }
             } else {
                 showError = true
             }
@@ -95,8 +94,7 @@ fun BudgetDialog(
         confirmLabel = stringResource(R.string.budget_clear),
         onConfirm = {
             showClearConfirm = false
-            onClear()
-            state.hide()
+            onClear { state.hide() }
         },
         onDismiss = { showClearConfirm = false },
     )

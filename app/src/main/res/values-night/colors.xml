@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#FF181A22</color>
+    <color name="widget_surface_tonal">#FF242733</color>
+    <color name="widget_text_primary">#FFF3F4F8</color>
+    <color name="widget_text_secondary">#FF9EA2B3</color>
+    <color name="widget_primary">#FF7F91C9</color>
+    <color name="widget_on_primary">#FF0F1320</color>
+    <color name="widget_expense">#FFF27979</color>
+    <color name="widget_income">#FF4CC796</color>
+    <color name="widget_progress_track">#FF2D3140</color>
+    <color name="widget_divider">#FF2A2D3B</color>
+    <color name="widget_heat_0">#FF24262E</color>
+    <color name="widget_heat_1">#FF4A2B24</color>
+    <color name="widget_heat_2">#FF7A3E30</color>
+    <color name="widget_heat_3">#FFB55A40</color>
+    <color name="widget_heat_4">#FFE87956</color>
+</resources>

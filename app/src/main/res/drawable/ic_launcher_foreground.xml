@@ -1,8 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/app_icon_fg_1797233456979"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Crisp minimalist receipt silhouette -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M33,35 Q33,29 39,29 L69,29 Q75,29 75,35 L75,76.5 Q75,79.5 72.5,78.1 L69.2,76.2 Q68,75.5 66.8,76.2 L62.2,78.8 Q61,79.5 59.8,78.8 L55.2,76.2 Q54,75.5 52.8,76.2 L48.2,78.8 Q47,79.5 45.8,78.8 L41.2,76.2 Q40,75.5 38.8,76.2 L35.5,78.1 Q33,79.5 33,76.5 Z" />
+    <!-- Geometric ¥ mark -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M47,36.8 L54,44.8 L61,36.8 M54,44.8 L54,56.0 M47.5,47.6 L60.5,47.6 M47.5,52.2 L60.5,52.2"
+        android:strokeColor="#FF3F4D82"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.9" />
+    <!-- Itemized ledger row 1 -->
+    <path
+        android:fillColor="#FFB9C3E1"
+        android:pathData="M41.5,61.0 L53.5,61.0 A1.5,1.5 0 0,1 53.5,64.0 L41.5,64.0 A1.5,1.5 0 0,1 41.5,61.0 Z" />
+    <path
+        android:fillColor="#FF46568E"
+        android:pathData="M62.0,61.0 L66.5,61.0 A1.5,1.5 0 0,1 66.5,64.0 L62.0,64.0 A1.5,1.5 0 0,1 62.0,61.0 Z" />
+    <!-- Itemized ledger row 2 -->
+    <path
+        android:fillColor="#FFD5DCF0"
+        android:pathData="M41.5,66.6 L50.0,66.6 A1.5,1.5 0 0,1 50.0,69.6 L41.5,69.6 A1.5,1.5 0 0,1 41.5,66.6 Z" />
+    <path
+        android:fillColor="#FF8E9BC4"
+        android:pathData="M62.0,66.6 L66.5,66.6 A1.5,1.5 0 0,1 66.5,69.6 L62.0,69.6 A1.5,1.5 0 0,1 62.0,66.6 Z" />
+</vector>

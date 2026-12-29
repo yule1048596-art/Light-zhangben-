@@ -34,7 +34,6 @@ data class LocalUserProfile(
     val lastUsedAccount: String? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val pureBlackDark: Boolean = false,
-    val liquidGlass: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_DISPLAY_NAME = "轻账本"
@@ -48,7 +47,6 @@ interface UserProfileStore {
     suspend fun updateLastUsedAccount(accountName: String)
     suspend fun updateThemeMode(mode: ThemeMode)
     suspend fun updatePureBlackDark(enabled: Boolean)
-    suspend fun updateLiquidGlass(enabled: Boolean)
     suspend fun resetPreferences()
 }
 
@@ -64,7 +62,6 @@ class UserPreferencesRepository(
         val LAST_USED_ACCOUNT = stringPreferencesKey("last_used_account")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val PURE_BLACK_DARK = booleanPreferencesKey("pure_black_dark")
-        val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
     }
 
     override val profileFlow: Flow<LocalUserProfile> = dataStore.data
@@ -82,7 +79,6 @@ class UserPreferencesRepository(
                 lastUsedAccount = prefs[Keys.LAST_USED_ACCOUNT]?.takeIf { it.isNotBlank() },
                 themeMode = ThemeMode.fromRaw(prefs[Keys.THEME_MODE]),
                 pureBlackDark = prefs[Keys.PURE_BLACK_DARK] ?: false,
-                liquidGlass = prefs[Keys.LIQUID_GLASS] ?: false,
             )
         }
 
@@ -107,10 +103,6 @@ class UserPreferencesRepository(
 
     override suspend fun updatePureBlackDark(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[Keys.PURE_BLACK_DARK] = enabled }
-    }
-
-    override suspend fun updateLiquidGlass(enabled: Boolean) {
-        dataStore.edit { prefs -> prefs[Keys.LIQUID_GLASS] = enabled }
     }
 
     override suspend fun resetPreferences() {

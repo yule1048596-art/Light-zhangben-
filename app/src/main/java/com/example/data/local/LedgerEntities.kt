@@ -9,6 +9,7 @@ import com.example.data.CustomCategoryRecord
 import com.example.data.MonthlyBudgetRecord
 import com.example.data.RecurringRuleRecord
 import com.example.data.TransactionRecord
+import com.example.data.TransactionRefundRecord
 
 @Entity(
     tableName = "transactions",
@@ -40,6 +41,37 @@ data class TransactionEntity(
         toAccountName = toAccountName,
         occurredAtMillis = occurredAtMillis,
         yearMonth = yearMonth,
+        createdAtMillis = createdAtMillis,
+        updatedAtMillis = updatedAtMillis,
+    )
+}
+
+@Entity(
+    tableName = "transaction_refunds",
+    indices = [
+        Index(value = ["parentTransactionId"]),
+        Index(value = ["occurredAtMillis"]),
+    ],
+)
+data class TransactionRefundEntity(
+    @PrimaryKey val id: String,
+    val parentTransactionId: String,
+    val kind: String,
+    val amountCents: Long,
+    val accountName: String,
+    val note: String,
+    val occurredAtMillis: Long,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long,
+) {
+    fun toRecord(): TransactionRefundRecord = TransactionRefundRecord(
+        id = id,
+        parentTransactionId = parentTransactionId,
+        kind = kind,
+        amountCents = amountCents,
+        accountName = accountName,
+        note = note,
+        occurredAtMillis = occurredAtMillis,
         createdAtMillis = createdAtMillis,
         updatedAtMillis = updatedAtMillis,
     )
@@ -137,6 +169,7 @@ data class RecurringRuleEntity(
     val frequency: String,
     val dayOfPeriod: Long,
     val active: Boolean,
+    val autoPost: Boolean = true,
     val lastPostedPeriod: String,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
@@ -152,6 +185,7 @@ data class RecurringRuleEntity(
         frequency = frequency,
         dayOfPeriod = dayOfPeriod,
         active = active,
+        autoPost = autoPost,
         lastPostedPeriod = lastPostedPeriod,
         createdAtMillis = createdAtMillis,
         updatedAtMillis = updatedAtMillis,

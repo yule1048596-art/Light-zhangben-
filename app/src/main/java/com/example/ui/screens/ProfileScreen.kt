@@ -32,6 +32,8 @@ import com.example.data.local.ThemeMode
 import com.example.ui.LedgerDashboardState
 import com.example.ui.components.LedgerConfirmDialog
 import com.example.ui.components.LedgerFormSheet
+import com.example.ui.components.SpendingHeatmapContent
+import com.example.ui.theme.LocalLedgerThemeModeSync
 import com.example.ui.theme.LocalLedgerThemeReveal
 import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.MochiListTextFieldRow
@@ -58,18 +60,20 @@ fun ProfileScreen(
     onOpenEditProfile: () -> Unit,
     onUpdateThemeMode: (ThemeMode) -> Unit,
     onUpdatePureBlackDark: (Boolean) -> Unit,
-    onUpdateLiquidGlass: (Boolean) -> Unit,
     onOpenBudgetDialog: () -> Unit,
+    onOpenRecurringManager: () -> Unit,
     onOpenCategoryManager: () -> Unit,
     onOpenCategoryBudgetDialog: () -> Unit,
+    onOpenDataTransfer: () -> Unit,
+    onOpenWidgetGallery: () -> Unit,
     onClearAllData: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cs = MochiTheme.colorScheme
     val revealState = LocalLedgerThemeReveal.current
+    val syncThemeMode = LocalLedgerThemeModeSync.current
     val systemDark = isSystemInDarkTheme()
     var showClearConfirm by remember { mutableStateOf(false) }
-    var showGlassWarning by remember { mutableStateOf(false) }
 
     val displayName = userProfile.displayName.takeIf { it.isNotBlank() } ?: stringResource(R.string.profile_default_user)
     val subtitle = userProfile.subtitle.takeIf { it.isNotBlank() } ?: LocalUserProfile.DEFAULT_SUBTITLE
@@ -109,6 +113,12 @@ fun ProfileScreen(
         }
         item(key = "overview") {
             MochiListSection(header = "账本概览") {
+                state.profileExpenseHeatmap?.let { heatmap ->
+                    SpendingHeatmapContent(
+                        data = heatmap,
+                        scrollToEndInitially = true,
+                    )
+                }
                 MochiListRow(title = stringResource(R.string.profile_total_count), value = "${state.totalRecordCount} 笔")
                 MochiListRow(title = stringResource(R.string.profile_active_days), value = "${state.totalActiveDays} 天")
                 MochiListRow(title = stringResource(R.string.profile_total_expense), value = LedgerFormatters.formatYuan(state.lifetimeExpenseCents))
@@ -116,7 +126,7 @@ fun ProfileScreen(
             }
         }
         item(key = "appearance") {
-            MochiListSection(header = "外观与材质") {
+            MochiListSection(header = "外观") {
                 MochiListPickerRow(
                     title = "外观模式",
                     options = themeLabels,
@@ -128,28 +138,30 @@ fun ProfileScreen(
                             ThemeMode.LIGHT -> false
                             ThemeMode.DARK -> true
                         }
-                        revealState.revealIfShadeChanges(fromDark = cs.isDark, toDark = nextDark) { onUpdateThemeMode(next) }
+                        revealState.revealIfShadeChanges(fromDark = cs.isDark, toDark = nextDark) {
+                            syncThemeMode(next)
+                            onUpdateThemeMode(next)
+                        }
                     },
                 )
                 MochiListRow(
                     title = "深色纯黑画布",
-                    subtitle = "深色模式下页面底色使用纯黑",
                     trailing = { MochiSwitch(checked = userProfile.pureBlackDark, onCheckedChange = onUpdatePureBlackDark) },
-                )
-                MochiListRow(
-                    title = "液态玻璃",
-                    subtitle = "底栏、菜单与浮层启用实时折射",
-                    trailing = {
-                        MochiSwitch(
-                            checked = userProfile.liquidGlass,
-                            onCheckedChange = { wantOn -> if (wantOn) showGlassWarning = true else onUpdateLiquidGlass(false) },
-                        )
-                    },
                 )
             }
         }
         item(key = "ledger_manage") {
             MochiListSection(header = "账本管理") {
+                val fixedSummary = if (state.activeRecurringCount > 0) {
+                    "${state.activeRecurringCount} 项，¥${LedgerFormatters.formatCompactYuan(state.monthlyFixedExpenseCents)}/月"
+                } else "未设置"
+                MochiListRow(
+                    title = stringResource(R.string.recurring_section_title),
+                    value = fixedSummary,
+                    chevron = true,
+                    onClick = onOpenRecurringManager,
+                    modifier = Modifier.testTag("profile_recurring_row"),
+                )
                 MochiListRow(
                     title = stringResource(R.string.custom_cat_manage_title),
                     value = "${state.customCategories.size} 个",
@@ -171,10 +183,24 @@ fun ProfileScreen(
                     onClick = onOpenBudgetDialog,
                     modifier = Modifier.testTag("profile_budget_row"),
                 )
+                MochiListRow(
+                    title = "备份、导出与账单导入",
+                    value = "JSON / CSV",
+                    chevron = true,
+                    onClick = onOpenDataTransfer,
+                    modifier = Modifier.testTag("profile_data_transfer_row"),
+                )
+                MochiListRow(
+                    title = "桌面小组件",
+                    value = "2×2 / 4×2",
+                    chevron = true,
+                    onClick = onOpenWidgetGallery,
+                    modifier = Modifier.testTag("profile_widget_gallery_row"),
+                )
             }
         }
         item(key = "clear_data") {
-            MochiListSection(footer = "所有账单、预算、账户与分类仅保存在本机，无需登录。") {
+            MochiListSection {
                 MochiListButton(
                     text = stringResource(R.string.profile_clear_data),
                     onClick = { showClearConfirm = true },
@@ -185,17 +211,6 @@ fun ProfileScreen(
             }
         }
     }
-
-    LedgerConfirmDialog(
-        visible = showGlassWarning,
-        title = "开启液态玻璃？",
-        body = "实时折射与模糊会在每帧运行着色器，增加 GPU 负载与耗电，随时可关闭。",
-        confirmLabel = "开启",
-        destructive = false,
-        iconName = "triangle-exclamation-point",
-        onConfirm = { showGlassWarning = false; onUpdateLiquidGlass(true) },
-        onDismiss = { showGlassWarning = false },
-    )
 
     LedgerConfirmDialog(
         visible = showClearConfirm,
@@ -214,7 +229,7 @@ fun ProfileEditSheet(
     state: MochiSheetState,
     userProfile: LocalUserProfile,
     onDismiss: () -> Unit,
-    onSave: (displayName: String, subtitle: String) -> Unit,
+    onSave: (displayName: String, subtitle: String, onComplete: () -> Unit) -> Unit,
 ) {
     val initialName = userProfile.displayName.takeIf { it.isNotBlank() } ?: stringResource(R.string.profile_default_user)
     val initialSubtitle = userProfile.subtitle.takeIf { it.isNotBlank() } ?: LocalUserProfile.DEFAULT_SUBTITLE
@@ -227,10 +242,7 @@ fun ProfileEditSheet(
         onDismiss = onDismiss,
         primaryLabel = stringResource(R.string.action_save),
         primaryTestTag = "profile_save_button",
-        onPrimary = {
-            onSave(nameInput, subtitleInput)
-            state.hide()
-        },
+        onPrimary = { onSave(nameInput, subtitleInput) { state.hide() } },
     ) {
         MochiListSection(header = "账本资料") {
             MochiListTextFieldRow(

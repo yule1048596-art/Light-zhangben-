@@ -21,6 +21,51 @@ interface LedgerDao {
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun deleteTransaction(id: String)
 
+    @Query("SELECT * FROM transaction_refunds ORDER BY occurredAtMillis DESC, createdAtMillis DESC")
+    fun observeTransactionRefunds(): Flow<List<TransactionRefundEntity>>
+
+    @Query("SELECT * FROM transaction_refunds WHERE parentTransactionId = :parentTransactionId ORDER BY occurredAtMillis DESC, createdAtMillis DESC")
+    suspend fun getRefundsForTransactionOnce(parentTransactionId: String): List<TransactionRefundEntity>
+
+    @Query("SELECT * FROM transaction_refunds WHERE id = :id LIMIT 1")
+    suspend fun getTransactionRefundById(id: String): TransactionRefundEntity?
+
+    @Query("SELECT * FROM transaction_refunds ORDER BY occurredAtMillis DESC, createdAtMillis DESC")
+    suspend fun getAllTransactionRefundsOnce(): List<TransactionRefundEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTransactionRefund(entity: TransactionRefundEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTransactionRefunds(entities: List<TransactionRefundEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertTransactionRefundsIgnore(entities: List<TransactionRefundEntity>)
+
+    @Query("DELETE FROM transaction_refunds WHERE id = :id")
+    suspend fun deleteTransactionRefund(id: String)
+
+    @Query("DELETE FROM transaction_refunds WHERE parentTransactionId = :parentTransactionId")
+    suspend fun deleteRefundsForTransaction(parentTransactionId: String)
+
+    @Query("DELETE FROM transaction_refunds")
+    suspend fun deleteAllTransactionRefunds()
+
+    @Transaction
+    suspend fun deleteTransactionWithRefundsAtomic(id: String) {
+        deleteRefundsForTransaction(id)
+        deleteTransaction(id)
+    }
+
+    @Transaction
+    suspend fun restoreTransactionWithRefundsAtomic(
+        transaction: TransactionEntity,
+        refunds: List<TransactionRefundEntity>,
+    ) {
+        upsertTransaction(transaction)
+        if (refunds.isNotEmpty()) upsertTransactionRefunds(refunds)
+    }
+
     @Query("SELECT * FROM monthly_budgets ORDER BY yearMonth DESC")
     fun observeMonthlyBudgets(): Flow<List<MonthlyBudgetEntity>>
 
@@ -119,8 +164,142 @@ interface LedgerDao {
     @Query("DELETE FROM recurring_rules")
     suspend fun deleteAllRecurringRules()
 
+    @Query("SELECT * FROM transactions ORDER BY occurredAtMillis DESC, createdAtMillis DESC")
+    suspend fun getAllTransactionsOnce(): List<TransactionEntity>
+
+    @Query("SELECT * FROM monthly_budgets ORDER BY yearMonth DESC")
+    suspend fun getAllMonthlyBudgetsOnce(): List<MonthlyBudgetEntity>
+
+    @Query("SELECT * FROM category_budgets ORDER BY yearMonth DESC, categoryId ASC")
+    suspend fun getAllCategoryBudgetsOnce(): List<CategoryBudgetEntity>
+
+    @Query("SELECT * FROM custom_categories ORDER BY createdAtMillis ASC")
+    suspend fun getAllCustomCategoriesOnce(): List<CustomCategoryEntity>
+
+    @Query("SELECT * FROM accounts ORDER BY createdAtMillis ASC")
+    suspend fun getAllAccountsOnce(): List<AccountEntity>
+
+    @Query("SELECT * FROM recurring_rules ORDER BY createdAtMillis ASC")
+    suspend fun getAllRecurringRulesOnce(): List<RecurringRuleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTransactions(entities: List<TransactionEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMonthlyBudgets(entities: List<MonthlyBudgetEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCategoryBudgets(entities: List<CategoryBudgetEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCustomCategories(entities: List<CustomCategoryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAccounts(entities: List<AccountEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecurringRules(entities: List<RecurringRuleEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertTransactionsIgnore(entities: List<TransactionEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMonthlyBudgetsIgnore(entities: List<MonthlyBudgetEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCategoryBudgetsIgnore(entities: List<CategoryBudgetEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCustomCategoriesIgnore(entities: List<CustomCategoryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAccountsIgnore(entities: List<AccountEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertRecurringRulesIgnore(entities: List<RecurringRuleEntity>)
+
+    @Query("UPDATE transactions SET categoryId = :fallbackCategoryId, updatedAtMillis = :updatedAtMillis WHERE categoryId = :deletedCategoryId")
+    suspend fun reassignTransactionCategory(deletedCategoryId: String, fallbackCategoryId: String, updatedAtMillis: Long)
+
+    @Query("UPDATE recurring_rules SET categoryId = :fallbackCategoryId, updatedAtMillis = :updatedAtMillis WHERE categoryId = :deletedCategoryId")
+    suspend fun reassignRecurringRuleCategory(deletedCategoryId: String, fallbackCategoryId: String, updatedAtMillis: Long)
+
+    @Query("DELETE FROM category_budgets WHERE categoryId = :deletedCategoryId")
+    suspend fun deleteCategoryBudgetsByCategory(deletedCategoryId: String)
+
+    @Transaction
+    suspend fun deleteCustomCategoryAtomic(
+        categoryId: String,
+        fallbackCategoryId: String,
+        updatedAtMillis: Long,
+    ) {
+        reassignTransactionCategory(categoryId, fallbackCategoryId, updatedAtMillis)
+        reassignRecurringRuleCategory(categoryId, fallbackCategoryId, updatedAtMillis)
+        deleteCategoryBudgetsByCategory(categoryId)
+        deleteCustomCategory(categoryId)
+    }
+
+    @Query("UPDATE transactions SET accountName = :newName, updatedAtMillis = :updatedAtMillis WHERE accountName = :oldName")
+    suspend fun renameTransactionSourceAccount(oldName: String, newName: String, updatedAtMillis: Long)
+
+    @Query("UPDATE transactions SET toAccountName = :newName, updatedAtMillis = :updatedAtMillis WHERE toAccountName = :oldName")
+    suspend fun renameTransactionTargetAccount(oldName: String, newName: String, updatedAtMillis: Long)
+
+    @Query("UPDATE recurring_rules SET accountName = :newName, updatedAtMillis = :updatedAtMillis WHERE accountName = :oldName")
+    suspend fun renameRecurringRuleAccount(oldName: String, newName: String, updatedAtMillis: Long)
+
+    @Query("UPDATE transaction_refunds SET accountName = :newName, updatedAtMillis = :updatedAtMillis WHERE accountName = :oldName")
+    suspend fun renameRefundAccount(oldName: String, newName: String, updatedAtMillis: Long)
+
+    @Transaction
+    suspend fun saveAccountAtomic(
+        entity: AccountEntity,
+        previousName: String?,
+        updatedAtMillis: Long,
+    ) {
+        upsertAccount(entity)
+        if (!previousName.isNullOrBlank() && previousName != entity.name) {
+            renameTransactionSourceAccount(previousName, entity.name, updatedAtMillis)
+            renameTransactionTargetAccount(previousName, entity.name, updatedAtMillis)
+            renameRecurringRuleAccount(previousName, entity.name, updatedAtMillis)
+            renameRefundAccount(previousName, entity.name, updatedAtMillis)
+        }
+    }
+
+    @Transaction
+    suspend fun restoreBackupAtomic(
+        replaceExisting: Boolean,
+        transactions: List<TransactionEntity>,
+        monthlyBudgets: List<MonthlyBudgetEntity>,
+        categoryBudgets: List<CategoryBudgetEntity>,
+        customCategories: List<CustomCategoryEntity>,
+        accounts: List<AccountEntity>,
+        recurringRules: List<RecurringRuleEntity>,
+        transactionRefunds: List<TransactionRefundEntity> = emptyList(),
+    ) {
+        if (replaceExisting) {
+            clearAllLedgerData()
+            if (customCategories.isNotEmpty()) upsertCustomCategories(customCategories)
+            if (accounts.isNotEmpty()) upsertAccounts(accounts)
+            if (monthlyBudgets.isNotEmpty()) upsertMonthlyBudgets(monthlyBudgets)
+            if (categoryBudgets.isNotEmpty()) upsertCategoryBudgets(categoryBudgets)
+            if (recurringRules.isNotEmpty()) upsertRecurringRules(recurringRules)
+            if (transactions.isNotEmpty()) upsertTransactions(transactions)
+            if (transactionRefunds.isNotEmpty()) upsertTransactionRefunds(transactionRefunds)
+        } else {
+            if (customCategories.isNotEmpty()) insertCustomCategoriesIgnore(customCategories)
+            if (accounts.isNotEmpty()) insertAccountsIgnore(accounts)
+            if (monthlyBudgets.isNotEmpty()) insertMonthlyBudgetsIgnore(monthlyBudgets)
+            if (categoryBudgets.isNotEmpty()) insertCategoryBudgetsIgnore(categoryBudgets)
+            if (recurringRules.isNotEmpty()) insertRecurringRulesIgnore(recurringRules)
+            if (transactions.isNotEmpty()) insertTransactionsIgnore(transactions)
+            if (transactionRefunds.isNotEmpty()) insertTransactionRefundsIgnore(transactionRefunds)
+        }
+    }
+
     @Transaction
     suspend fun clearAllLedgerData() {
+        deleteAllTransactionRefunds()
         deleteAllTransactions()
         deleteAllMonthlyBudgets()
         deleteAllCategoryBudgets()

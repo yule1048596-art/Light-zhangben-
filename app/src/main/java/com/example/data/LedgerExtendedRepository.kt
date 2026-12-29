@@ -5,12 +5,14 @@ import com.example.data.local.CategoryBudgetEntity
 import com.example.data.local.CustomCategoryEntity
 import com.example.data.local.LedgerDao
 import com.example.data.local.RecurringRuleEntity
+import com.example.data.local.TransactionEntity
+import com.example.data.local.TransactionRefundEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
-private val YEAR_MONTH_REGEX = Regex("^[0-9]{4}-[0-9]{2}$")
+private val YEAR_MONTH_REGEX = Regex("^[0-9]{4}-(0[1-9]|1[0-2])$")
 private val CATEGORY_ID_REGEX = Regex("^[a-zA-Z0-9_\\-]+$")
 private val COLOR_HEX_REGEX = Regex("^#[0-9A-Fa-f]{6}$")
 
@@ -82,7 +84,8 @@ class LedgerExtendedRepository(
         require(sanitizedName.isNotEmpty()) { "请输入分类名称" }
         require(type == TransactionType.EXPENSE || type == TransactionType.INCOME) { "分类仅支持支出或收入" }
 
-        val targetId = existingId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        val targetId = existingId?.takeIf { it.isNotBlank() } ?: "custom_${UUID.randomUUID()}"
+        require(targetId !in LedgerCatalog.reservedCategoryIds) { "不能覆盖内置分类标识" }
         val existing = dao.getCustomCategoryById(targetId)
         val now = System.currentTimeMillis()
         dao.upsertCustomCategory(
@@ -100,7 +103,13 @@ class LedgerExtendedRepository(
 
     suspend fun deleteCustomCategory(categoryId: String): Result<Unit> = runLocalWrite {
         require(categoryId.isNotBlank()) { "分类 ID 不能为空" }
-        dao.deleteCustomCategory(categoryId)
+        val existing = dao.getCustomCategoryById(categoryId)
+        val fallbackId = if (existing?.type == TransactionType.INCOME.name) "other_income" else "other_expense"
+        dao.deleteCustomCategoryAtomic(
+            categoryId = categoryId,
+            fallbackCategoryId = fallbackId,
+            updatedAtMillis = System.currentTimeMillis(),
+        )
     }
 
     // ---- Accounts ----
@@ -119,9 +128,20 @@ class LedgerExtendedRepository(
 
         val targetId = existingDocId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val existing = dao.getAccountById(targetId)
+        val defaultSpec = LedgerCatalog.defaultAccounts.firstOrNull { it.id == targetId }
+        val previousName = existing?.name ?: defaultSpec?.name
+        val allPersisted = dao.getAllAccountsOnce()
+        val persistedIds = allPersisted.mapTo(HashSet()) { it.id }
+        val occupiedNames = buildSet {
+            allPersisted.filter { it.id != targetId }.forEach { add(it.name) }
+            LedgerCatalog.defaultAccounts
+                .filter { it.id != targetId && it.id !in persistedIds }
+                .forEach { add(it.name) }
+        }
+        require(sanitizedName !in occupiedNames) { "已存在同名账户，请更换名称" }
         val now = System.currentTimeMillis()
-        dao.upsertAccount(
-            AccountEntity(
+        dao.saveAccountAtomic(
+            entity = AccountEntity(
                 id = targetId,
                 name = sanitizedName,
                 accountType = accountType.name,
@@ -129,8 +149,69 @@ class LedgerExtendedRepository(
                 colorHex = sanitizedColor,
                 createdAtMillis = existing?.createdAtMillis ?: now,
                 updatedAtMillis = now,
-            )
+            ),
+            previousName = previousName,
+            updatedAtMillis = now,
         )
+    }
+
+    suspend fun saveAccountByCurrentBalance(
+        existingDocId: String?,
+        name: String,
+        accountType: AccountType,
+        targetCurrentBalanceCents: Long,
+        colorHex: String,
+    ): Result<Unit> = runLocalWrite {
+        val sanitizedName = name.trim().take(30)
+        require(sanitizedName.isNotEmpty()) { "请输入账户名称" }
+        require(targetCurrentBalanceCents in -100_000_000_000L..100_000_000_000L) { "余额超出范围" }
+        val targetId = existingDocId?.takeIf { it.isNotBlank() }
+        val existing = targetId?.let { dao.getAccountById(it) }
+        val defaultSpec = targetId?.let { id -> LedgerCatalog.defaultAccounts.firstOrNull { it.id == id } }
+        val lookupName = existing?.name ?: defaultSpec?.name ?: sanitizedName
+        val historyDelta = computeAccountHistoryDeltaCents(
+            accountName = lookupName,
+            transactions = dao.getAllTransactionsOnce(),
+            refunds = dao.getAllTransactionRefundsOnce(),
+        )
+        val computedInitial = targetCurrentBalanceCents - historyDelta
+        saveAccount(
+            existingDocId = existingDocId,
+            name = sanitizedName,
+            accountType = accountType,
+            initialBalanceCents = computedInitial,
+            colorHex = colorHex,
+        ).getOrThrow()
+    }
+
+    private fun computeAccountHistoryDeltaCents(
+        accountName: String,
+        transactions: List<TransactionEntity>,
+        refunds: List<TransactionRefundEntity>,
+    ): Long {
+        var delta = 0L
+        val expenseIds = HashSet<String>()
+        transactions.forEach { tx ->
+            when (TransactionType.fromRaw(tx.type)) {
+                TransactionType.EXPENSE -> {
+                    expenseIds.add(tx.id)
+                    if (tx.accountName == accountName) delta -= tx.amountCents
+                }
+                TransactionType.INCOME -> {
+                    if (tx.accountName == accountName) delta += tx.amountCents
+                }
+                TransactionType.TRANSFER -> {
+                    if (tx.accountName == accountName) delta -= tx.amountCents
+                    if (tx.toAccountName == accountName) delta += tx.amountCents
+                }
+            }
+        }
+        refunds.forEach { ref ->
+            if (ref.parentTransactionId in expenseIds && ref.accountName == accountName) {
+                delta += ref.amountCents
+            }
+        }
+        return delta
     }
 
     suspend fun deleteAccount(accountId: String): Result<Unit> = runLocalWrite {
@@ -151,8 +232,9 @@ class LedgerExtendedRepository(
         frequency: RecurringFrequency,
         dayOfPeriod: Int,
         active: Boolean,
+        autoPost: Boolean = true,
         lastPostedPeriod: String = "",
-    ): Result<Unit> = runLocalWrite {
+    ): Result<RecurringRuleRecord> = try {
         val sanitizedTitle = title.trim().take(40)
         val sanitizedCat = categoryId.trim().take(40)
         val sanitizedAccount = accountName.trim().ifEmpty { "银行卡" }.take(30)
@@ -161,31 +243,36 @@ class LedgerExtendedRepository(
             RecurringFrequency.MONTHLY -> dayOfPeriod.coerceIn(1, 31).toLong()
             RecurringFrequency.WEEKLY -> dayOfPeriod.coerceIn(1, 7).toLong()
         }
-        require(sanitizedTitle.isNotEmpty()) { "请输入固定账单名称" }
-        require(type == TransactionType.EXPENSE || type == TransactionType.INCOME) { "周期账单仅支持支出或收入" }
+        require(sanitizedTitle.isNotEmpty()) { "请输入固定费用名称" }
+        require(type == TransactionType.EXPENSE || type == TransactionType.INCOME) { "固定费用仅支持支出或收入" }
         require(amountCents in 1L..100_000_000_000L) { "金额必须大于 0" }
         require(sanitizedCat.isNotEmpty()) { "请选择分类" }
 
         val targetId = existingId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val existing = dao.getRecurringRuleById(targetId)
         val now = System.currentTimeMillis()
-        dao.upsertRecurringRule(
-            RecurringRuleEntity(
-                id = targetId,
-                title = sanitizedTitle,
-                type = type.name,
-                amountCents = amountCents,
-                categoryId = sanitizedCat,
-                accountName = sanitizedAccount,
-                note = sanitizedNote,
-                frequency = frequency.name,
-                dayOfPeriod = clampedDay,
-                active = active,
-                lastPostedPeriod = existing?.lastPostedPeriod ?: lastPostedPeriod.take(16),
-                createdAtMillis = existing?.createdAtMillis ?: now,
-                updatedAtMillis = now,
-            )
+        val entity = RecurringRuleEntity(
+            id = targetId,
+            title = sanitizedTitle,
+            type = type.name,
+            amountCents = amountCents,
+            categoryId = sanitizedCat,
+            accountName = sanitizedAccount,
+            note = sanitizedNote,
+            frequency = frequency.name,
+            dayOfPeriod = clampedDay,
+            active = active,
+            autoPost = autoPost,
+            lastPostedPeriod = existing?.lastPostedPeriod ?: lastPostedPeriod.take(16),
+            createdAtMillis = existing?.createdAtMillis ?: now,
+            updatedAtMillis = now,
         )
+        dao.upsertRecurringRule(entity)
+        Result.success(entity.toRecord())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     suspend fun setRecurringRuleActive(ruleId: String, active: Boolean): Result<Unit> = runLocalWrite {

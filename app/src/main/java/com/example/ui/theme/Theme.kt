@@ -19,7 +19,6 @@ import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.theme.ProvideMochiIcons
 import ui.feice.mochi.theme.ThemeController
 import ui.feice.mochi.theme.animateMochiColorScheme
-import ui.feice.mochi.theme.mochiGlassMaterials
 
 @Immutable
 data class LedgerSemanticColors(
@@ -48,6 +47,7 @@ private val DarkLedgerColors = LedgerSemanticColors(
 
 val LocalLedgerColors = staticCompositionLocalOf { LightLedgerColors }
 val LocalLedgerThemeReveal = staticCompositionLocalOf<MochiThemeRevealState?> { null }
+val LocalLedgerThemeModeSync = staticCompositionLocalOf<(ThemeMode) -> Unit> { {} }
 
 fun ThemeMode.toMochiColorSchemeMode(): ColorSchemeMode = when (this) {
     ThemeMode.SYSTEM -> ColorSchemeMode.MonetSystem
@@ -59,7 +59,6 @@ fun ThemeMode.toMochiColorSchemeMode(): ColorSchemeMode = when (this) {
 fun QingLedgerTheme(
     themeMode: ThemeMode,
     pureBlackDark: Boolean,
-    liquidGlass: Boolean,
     content: @Composable () -> Unit,
 ) {
     val controller = remember {
@@ -75,11 +74,13 @@ fun QingLedgerTheme(
     LaunchedEffect(pureBlackDark) {
         controller.pureBlackDark = pureBlackDark
     }
+    // Synchronous setter lets MochiThemeRevealHost capture the new theme on the very first reveal frame.
+    val syncThemeMode = remember(controller) {
+        { next: ThemeMode -> controller.colorSchemeMode = next.toMochiColorSchemeMode() }
+    }
 
     val revealState = rememberMochiThemeRevealState()
-    val materials = remember(liquidGlass) {
-        if (liquidGlass) mochiGlassMaterials() else MochiMaterials()
-    }
+    val materials = remember { MochiMaterials() }
 
     MochiThemeRevealHost(state = revealState) {
         val targetScheme = controller.currentColorScheme()
@@ -92,6 +93,7 @@ fun QingLedgerTheme(
         CompositionLocalProvider(
             LocalLedgerColors provides semanticColors,
             LocalLedgerThemeReveal provides revealState,
+            LocalLedgerThemeModeSync provides syncThemeMode,
         ) {
             MochiTheme(
                 colors = animatedScheme,

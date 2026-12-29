@@ -53,6 +53,7 @@ fun AssetsScreen(
     modifier: Modifier = Modifier,
 ) {
     val semantic = LocalLedgerColors.current
+    val recurringTitle = stringResource(R.string.recurring_section_title)
 
     MochiLazyCompactTitleScaffold(
         title = stringResource(R.string.nav_assets),
@@ -100,7 +101,6 @@ fun AssetsScreen(
             item(key = "recurring_empty") {
                 MochiListSection(
                     header = stringResource(R.string.recurring_section_title),
-                    footer = stringResource(R.string.recurring_empty),
                 ) {
                     MochiListButton(
                         text = stringResource(R.string.recurring_add),
@@ -110,11 +110,17 @@ fun AssetsScreen(
                 }
             }
         } else {
-            mochiListSection("recurring", header = "周期账单") {
+            mochiListSection(
+                "recurring",
+                header = recurringTitle,
+                footer = if (state.activeRecurringCount > 0) {
+                    "当前每月固定支出合计 ¥${LedgerFormatters.formatCompactYuan(state.monthlyFixedExpenseCents)}"
+                } else null,
+            ) {
                 if (state.dueRecurringRules.isNotEmpty()) {
                     row(key = "post_all_due") {
                         MochiListButton(
-                            text = "一键入账（${state.dueRecurringRules.size} 笔待入账）",
+                            text = "一键入账（${state.dueRecurringRules.size} 笔待确认）",
                             onClick = onPostAllDueRecurring,
                             modifier = Modifier.testTag("assets_post_all_due"),
                         )
@@ -123,22 +129,25 @@ fun AssetsScreen(
                 rows(state.recurringRules, key = { it.id }) { rule ->
                     val type = rule.resolvedType()
                     val cat = LedgerCatalog.findCategory(rule.categoryId, type, state.customCategories)
-                    val isDue = LedgerDateUtils.isRuleDueInCurrentPeriod(rule)
+                    val isPosted = rule.lastPostedPeriod == LedgerDateUtils.currentPeriodKey(rule.resolvedFrequency())
+                    val isDue = !isPosted && LedgerDateUtils.isRuleDueInCurrentPeriod(rule)
+                    val daysLeft = LedgerDateUtils.daysUntilNextBilling(rule)
                     val schedule = LedgerDateUtils.formatRecurringSchedule(rule.resolvedFrequency(), rule.dayOfPeriod.toInt())
+                    val modeLabel = if (rule.autoPost) "自动记账" else "手动确认"
                     val amountText = (if (type == TransactionType.INCOME) "+" else "-") + LedgerFormatters.formatYuan(rule.amountCents)
+                    val statusLabel = when {
+                        !rule.active -> "已暂停"
+                        isPosted -> stringResource(R.string.recurring_posted_badge)
+                        isDue -> if (rule.autoPost) "今日待扣" else stringResource(R.string.recurring_due_badge)
+                        else -> "${daysLeft}天后"
+                    }
                     val rowContent: @Composable () -> Unit = {
                         MochiListRow(
                             title = rule.title,
-                            subtitle = "$schedule，${rule.accountName}",
+                            subtitle = "$schedule，${rule.accountName}，$modeLabel",
                             value = amountText,
                             leading = { MochiLucideIcon(cat.iconName) },
-                            status = if (rule.active) {
-                                {
-                                    MochiListStatusChip(
-                                        text = if (isDue) stringResource(R.string.recurring_due_badge) else stringResource(R.string.recurring_posted_badge),
-                                    )
-                                }
-                            } else null,
+                            status = { MochiListStatusChip(text = statusLabel) },
                             trailing = {
                                 MochiSwitch(
                                     checked = rule.active,
@@ -148,23 +157,24 @@ fun AssetsScreen(
                             onClick = { onEditRecurring(rule) },
                         )
                     }
-                    if (isDue) {
-                        MochiSwipeRow(
-                            actions = listOf(
+                    // Keep MochiSwipeRow mounted across isPosted changes so MochiSwitch and swipe-close springs never snap.
+                    MochiSwipeRow(
+                        actions = if (rule.active && !isPosted) {
+                            listOf(
                                 MochiSwipeAction(
                                     label = stringResource(R.string.recurring_post_now),
                                     color = semantic.income,
                                     onClick = { onPostRecurringNow(rule) },
                                 ),
-                            ),
-                        ) { rowContent() }
-                    } else {
-                        rowContent()
-                    }
+                            )
+                        } else {
+                            emptyList()
+                        },
+                    ) { rowContent() }
                 }
                 row(key = "add_recurring") {
                     MochiListButton(
-                        text = stringResource(R.string.recurring_add),
+                        text = "管理与新增",
                         onClick = onAddRecurring,
                         modifier = Modifier.testTag("assets_add_recurring_button"),
                     )

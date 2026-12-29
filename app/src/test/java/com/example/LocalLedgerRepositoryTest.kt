@@ -14,6 +14,7 @@ import com.example.data.local.LedgerDao
 import com.example.data.local.MonthlyBudgetEntity
 import com.example.data.local.RecurringRuleEntity
 import com.example.data.local.TransactionEntity
+import com.example.data.local.TransactionRefundEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -28,6 +29,7 @@ class LocalLedgerRepositoryTest {
 
     private class FakeLedgerDao : LedgerDao {
         private val txFlow = MutableStateFlow<Map<String, TransactionEntity>>(emptyMap())
+        private val refundFlow = MutableStateFlow<Map<String, TransactionRefundEntity>>(emptyMap())
         private val budgetFlow = MutableStateFlow<Map<String, MonthlyBudgetEntity>>(emptyMap())
         private val catBudgetFlow = MutableStateFlow<Map<String, CategoryBudgetEntity>>(emptyMap())
         private val customCatFlow = MutableStateFlow<Map<String, CustomCategoryEntity>>(emptyMap())
@@ -47,6 +49,32 @@ class LocalLedgerRepositoryTest {
             txFlow.value = txFlow.value + (entity.id to entity)
         }
         override suspend fun deleteTransaction(id: String) { txFlow.value = txFlow.value - id }
+
+        override fun observeTransactionRefunds(): Flow<List<TransactionRefundEntity>> =
+            refundFlow.map { map ->
+                map.values.sortedWith(
+                    compareByDescending<TransactionRefundEntity> { it.occurredAtMillis }
+                        .thenByDescending { it.createdAtMillis }
+                )
+            }
+        override suspend fun getRefundsForTransactionOnce(parentTransactionId: String) =
+            refundFlow.value.values.filter { it.parentTransactionId == parentTransactionId }
+        override suspend fun getTransactionRefundById(id: String) = refundFlow.value[id]
+        override suspend fun getAllTransactionRefundsOnce() = refundFlow.value.values.toList()
+        override suspend fun upsertTransactionRefund(entity: TransactionRefundEntity) {
+            refundFlow.value = refundFlow.value + (entity.id to entity)
+        }
+        override suspend fun upsertTransactionRefunds(entities: List<TransactionRefundEntity>) {
+            refundFlow.value = refundFlow.value + entities.associateBy { it.id }
+        }
+        override suspend fun insertTransactionRefundsIgnore(entities: List<TransactionRefundEntity>) {
+            entities.forEach { if (it.id !in refundFlow.value) refundFlow.value = refundFlow.value + (it.id to it) }
+        }
+        override suspend fun deleteTransactionRefund(id: String) { refundFlow.value = refundFlow.value - id }
+        override suspend fun deleteRefundsForTransaction(parentTransactionId: String) {
+            refundFlow.value = refundFlow.value.filterValues { it.parentTransactionId != parentTransactionId }
+        }
+        override suspend fun deleteAllTransactionRefunds() { refundFlow.value = emptyMap() }
 
         override fun observeMonthlyBudgets() = budgetFlow.map { it.values.toList() }
         override suspend fun getMonthlyBudget(yearMonth: String) = budgetFlow.value[yearMonth]
@@ -99,6 +127,83 @@ class LocalLedgerRepositoryTest {
         override suspend fun deleteAllCustomCategories() { customCatFlow.value = emptyMap() }
         override suspend fun deleteAllAccounts() { accountFlow.value = emptyMap() }
         override suspend fun deleteAllRecurringRules() { ruleFlow.value = emptyMap() }
+
+        override suspend fun getAllTransactionsOnce() = txFlow.value.values.toList()
+        override suspend fun getAllMonthlyBudgetsOnce() = budgetFlow.value.values.toList()
+        override suspend fun getAllCategoryBudgetsOnce() = catBudgetFlow.value.values.toList()
+        override suspend fun getAllCustomCategoriesOnce() = customCatFlow.value.values.toList()
+        override suspend fun getAllAccountsOnce() = accountFlow.value.values.toList()
+        override suspend fun getAllRecurringRulesOnce() = ruleFlow.value.values.toList()
+
+        override suspend fun upsertTransactions(entities: List<TransactionEntity>) {
+            txFlow.value = txFlow.value + entities.associateBy { it.id }
+        }
+        override suspend fun upsertMonthlyBudgets(entities: List<MonthlyBudgetEntity>) {
+            budgetFlow.value = budgetFlow.value + entities.associateBy { it.yearMonth }
+        }
+        override suspend fun upsertCategoryBudgets(entities: List<CategoryBudgetEntity>) {
+            catBudgetFlow.value = catBudgetFlow.value + entities.associateBy { it.id }
+        }
+        override suspend fun upsertCustomCategories(entities: List<CustomCategoryEntity>) {
+            customCatFlow.value = customCatFlow.value + entities.associateBy { it.id }
+        }
+        override suspend fun upsertAccounts(entities: List<AccountEntity>) {
+            accountFlow.value = accountFlow.value + entities.associateBy { it.id }
+        }
+        override suspend fun upsertRecurringRules(entities: List<RecurringRuleEntity>) {
+            ruleFlow.value = ruleFlow.value + entities.associateBy { it.id }
+        }
+        override suspend fun insertTransactionsIgnore(entities: List<TransactionEntity>) {
+            entities.forEach { if (it.id !in txFlow.value) txFlow.value = txFlow.value + (it.id to it) }
+        }
+        override suspend fun insertMonthlyBudgetsIgnore(entities: List<MonthlyBudgetEntity>) {
+            entities.forEach { if (it.yearMonth !in budgetFlow.value) budgetFlow.value = budgetFlow.value + (it.yearMonth to it) }
+        }
+        override suspend fun insertCategoryBudgetsIgnore(entities: List<CategoryBudgetEntity>) {
+            entities.forEach { if (it.id !in catBudgetFlow.value) catBudgetFlow.value = catBudgetFlow.value + (it.id to it) }
+        }
+        override suspend fun insertCustomCategoriesIgnore(entities: List<CustomCategoryEntity>) {
+            entities.forEach { if (it.id !in customCatFlow.value) customCatFlow.value = customCatFlow.value + (it.id to it) }
+        }
+        override suspend fun insertAccountsIgnore(entities: List<AccountEntity>) {
+            entities.forEach { if (it.id !in accountFlow.value) accountFlow.value = accountFlow.value + (it.id to it) }
+        }
+        override suspend fun insertRecurringRulesIgnore(entities: List<RecurringRuleEntity>) {
+            entities.forEach { if (it.id !in ruleFlow.value) ruleFlow.value = ruleFlow.value + (it.id to it) }
+        }
+        override suspend fun reassignTransactionCategory(deletedCategoryId: String, fallbackCategoryId: String, updatedAtMillis: Long) {
+            txFlow.value = txFlow.value.mapValues { (_, v) ->
+                if (v.categoryId == deletedCategoryId) v.copy(categoryId = fallbackCategoryId, updatedAtMillis = updatedAtMillis) else v
+            }
+        }
+        override suspend fun reassignRecurringRuleCategory(deletedCategoryId: String, fallbackCategoryId: String, updatedAtMillis: Long) {
+            ruleFlow.value = ruleFlow.value.mapValues { (_, v) ->
+                if (v.categoryId == deletedCategoryId) v.copy(categoryId = fallbackCategoryId, updatedAtMillis = updatedAtMillis) else v
+            }
+        }
+        override suspend fun deleteCategoryBudgetsByCategory(deletedCategoryId: String) {
+            catBudgetFlow.value = catBudgetFlow.value.filterValues { it.categoryId != deletedCategoryId }
+        }
+        override suspend fun renameTransactionSourceAccount(oldName: String, newName: String, updatedAtMillis: Long) {
+            txFlow.value = txFlow.value.mapValues { (_, v) ->
+                if (v.accountName == oldName) v.copy(accountName = newName, updatedAtMillis = updatedAtMillis) else v
+            }
+        }
+        override suspend fun renameTransactionTargetAccount(oldName: String, newName: String, updatedAtMillis: Long) {
+            txFlow.value = txFlow.value.mapValues { (_, v) ->
+                if (v.toAccountName == oldName) v.copy(toAccountName = newName, updatedAtMillis = updatedAtMillis) else v
+            }
+        }
+        override suspend fun renameRecurringRuleAccount(oldName: String, newName: String, updatedAtMillis: Long) {
+            ruleFlow.value = ruleFlow.value.mapValues { (_, v) ->
+                if (v.accountName == oldName) v.copy(accountName = newName, updatedAtMillis = updatedAtMillis) else v
+            }
+        }
+        override suspend fun renameRefundAccount(oldName: String, newName: String, updatedAtMillis: Long) {
+            refundFlow.value = refundFlow.value.mapValues { (_, v) ->
+                if (v.accountName == oldName) v.copy(accountName = newName, updatedAtMillis = updatedAtMillis) else v
+            }
+        }
     }
 
     @Test
@@ -225,5 +330,81 @@ class LocalLedgerRepositoryTest {
         assertEquals(-5000L, LedgerFormatters.parseYuanToCents("-50", allowNegative = true))
         assertEquals("¥123.45", LedgerFormatters.formatYuan(12345L))
         assertEquals("+¥123.45", LedgerFormatters.formatYuan(12345L, showSign = true))
+    }
+
+    @Test
+    fun `recurring billing dates clamp end of month and calculate days until next billing`() {
+        val cal = java.util.Calendar.getInstance()
+        // 2026-02-28 15:00 local time
+        cal.clear()
+        cal.set(2026, java.util.Calendar.FEBRUARY, 28, 15, 0, 0)
+        val feb28Afternoon = cal.timeInMillis
+        val clamped = LedgerDateUtils.scheduledMillisForCurrentPeriod(RecurringFrequency.MONTHLY, 31, feb28Afternoon)
+        assertEquals("2026-02-28", LedgerDateUtils.dayKey(clamped))
+        assertTrue(clamped <= feb28Afternoon)
+
+        // Never returns future time if billing day is today before 09:00
+        cal.clear()
+        cal.set(2026, java.util.Calendar.MARCH, 5, 7, 30, 0)
+        val mar5Morning = cal.timeInMillis
+        val sameDayClamped = LedgerDateUtils.scheduledMillisForCurrentPeriod(RecurringFrequency.MONTHLY, 5, mar5Morning)
+        assertEquals(mar5Morning, sameDayClamped)
+
+        // daysUntilNextBilling: upcoming, due today, already posted (next month)
+        val ruleFuture = com.example.data.RecurringRuleRecord(id = "r1", frequency = "MONTHLY", dayOfPeriod = 10L, lastPostedPeriod = "")
+        assertEquals(5, LedgerDateUtils.daysUntilNextBilling(ruleFuture, mar5Morning))
+
+        val ruleDue = ruleFuture.copy(dayOfPeriod = 5L)
+        assertEquals(0, LedgerDateUtils.daysUntilNextBilling(ruleDue, mar5Morning))
+
+        val rulePosted = ruleFuture.copy(dayOfPeriod = 5L, lastPostedPeriod = "2026-03")
+        assertEquals(31, LedgerDateUtils.daysUntilNextBilling(rulePosted, mar5Morning))
+
+        assertEquals(10000L, LedgerDateUtils.monthlyEquivalentCents(ruleFuture.copy(amountCents = 10000L)))
+        assertEquals(4333L, LedgerDateUtils.monthlyEquivalentCents(ruleFuture.copy(frequency = "WEEKLY", amountCents = 1000L)))
+    }
+
+    @Test
+    fun `transaction refunds enforce bounds, block invalid parent edits, cascade delete and restore idempotently`() = runTest {
+        val dao = FakeLedgerDao()
+        val repo = LedgerRepository(dao)
+        val now = 1_766_700_000_000L
+
+        assertTrue(repo.addTransaction(TransactionType.EXPENSE, 30000L, "food", "聚餐", "支付宝", now).isSuccess)
+        assertTrue(repo.addTransaction(TransactionType.INCOME, 50000L, "salary", "工资", "银行卡", now).isSuccess)
+        val all = repo.observeTransactions().first()
+        val expense = all.first { it.resolvedType() == TransactionType.EXPENSE }
+        val income = all.first { it.resolvedType() == TransactionType.INCOME }
+
+        // Non-expense parent rejected
+        assertTrue(repo.addTransactionRefund(income.id, com.example.data.RefundKind.REFUND, 1000L, "银行卡", "", now).isFailure)
+        // Zero and over-refund rejected
+        assertTrue(repo.addTransactionRefund(expense.id, com.example.data.RefundKind.REFUND, 0L, "支付宝", "", now).isFailure)
+        assertTrue(repo.addTransactionRefund(expense.id, com.example.data.RefundKind.REFUND, 30001L, "支付宝", "", now).isFailure)
+
+        // Partial refund + AA split to another account succeed
+        val r1 = repo.addTransactionRefund(expense.id, com.example.data.RefundKind.REFUND, 5000L, "支付宝", "券退", now).getOrThrow()
+        val r2 = repo.addTransactionRefund(expense.id, com.example.data.RefundKind.AA_SPLIT, 10000L, "微信支付", "小明", now).getOrThrow()
+        // Exceeding remaining (15000L) rejected
+        assertTrue(repo.addTransactionRefund(expense.id, com.example.data.RefundKind.AA_SPLIT, 15001L, "微信支付", "", now).isFailure)
+
+        // Parent cannot shrink below refunded sum or change type while refunds exist
+        assertTrue(repo.updateTransaction(expense.id, TransactionType.EXPENSE, 14999L, "food", "聚餐", "支付宝", now).isFailure)
+        assertTrue(repo.updateTransaction(expense.id, TransactionType.INCOME, 30000L, "salary", "聚餐", "支付宝", now).isFailure)
+        assertTrue(repo.updateTransaction(expense.id, TransactionType.EXPENSE, 20000L, "food", "聚餐", "支付宝", now).isSuccess)
+
+        // Atomic delete removes parent and child refunds; restore brings both back idempotently
+        val hydrated = expense.copy(amountCents = 20000L, refundedCents = 15000L, refunds = listOf(r1, r2))
+        repo.deleteTransaction(expense.id).getOrThrow()
+        assertTrue(repo.observeTransactionRefunds().first().isEmpty())
+        assertTrue(repo.restoreTransaction(hydrated).getOrThrow())
+        assertFalse(repo.restoreTransaction(hydrated).getOrThrow())
+        assertEquals(2, repo.observeTransactionRefunds().first().size)
+
+        // Badge formatting
+        assertEquals("冲抵 ¥150.00", hydrated.refundSummaryBadge())
+        assertEquals("全额退款", expense.copy(refundedCents = 30000L, refunds = listOf(r1.copy(amountCents = 30000L))).refundSummaryBadge())
+        assertEquals("已报销 ¥50.00", expense.copy(refundedCents = 5000L, refunds = listOf(r1.copy(kind = com.example.data.RefundKind.REIMBURSEMENT.name))).refundSummaryBadge())
+        assertEquals("AA ¥100.00", expense.copy(refundedCents = 10000L, refunds = listOf(r2)).refundSummaryBadge())
     }
 }

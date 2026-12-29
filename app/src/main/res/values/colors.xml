@@ -7,4 +7,21 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- Home Screen Widgets (Light) -->
+    <color name="widget_surface">#FFFFFFFF</color>
+    <color name="widget_surface_tonal">#FFF1F2F8</color>
+    <color name="widget_text_primary">#FF1C1D24</color>
+    <color name="widget_text_secondary">#FF6B6E7B</color>
+    <color name="widget_primary">#FF4B5880</color>
+    <color name="widget_on_primary">#FFFFFFFF</color>
+    <color name="widget_expense">#FFC94444</color>
+    <color name="widget_income">#FF1E845C</color>
+    <color name="widget_progress_track">#FFE6E8F0</color>
+    <color name="widget_divider">#FFEAEBF2</color>
+    <color name="widget_heat_0">#FFF0EFEA</color>
+    <color name="widget_heat_1">#FFF6E3DA</color>
+    <color name="widget_heat_2">#FFECBDA7</color>
+    <color name="widget_heat_3">#FFDE8A68</color>
+    <color name="widget_heat_4">#FFCC5A38</color>
 </resources>

@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,7 +71,7 @@ fun CategoryManagerSheet(
     state: MochiSheetState,
     customCategories: List<LedgerCategory>,
     onDismiss: () -> Unit,
-    onSaveCategory: (String?, String, TransactionType, String, String) -> Unit,
+    onSaveCategory: (String?, String, TransactionType, String, String, () -> Unit) -> Unit,
     onDeleteCategory: (String) -> Unit,
 ) {
     val sheetNav = rememberMochiNavigator(RouteList)
@@ -106,8 +107,7 @@ fun CategoryManagerSheet(
                     type = editingCategory?.type ?: selectedType,
                     onBack = { sheetNav.pop() },
                     onSave = { existingId, name, type, iconKey, colorHex ->
-                        onSaveCategory(existingId, name, type, iconKey, colorHex)
-                        sheetNav.pop()
+                        onSaveCategory(existingId, name, type, iconKey, colorHex) { sheetNav.pop() }
                     },
                 )
             }
@@ -170,22 +170,24 @@ private fun CategoryListRoute(
         )
         MochiListSection(header = "我的分类") {
             customCategories.forEach { cat ->
-                MochiSwipeRow(
-                    actions = listOf(
-                        MochiSwipeAction(
-                            label = stringResource(R.string.action_delete),
-                            color = cs.error,
-                            onClick = { onRequestDelete(cat) },
+                key(cat.id) {
+                    MochiSwipeRow(
+                        actions = listOf(
+                            MochiSwipeAction(
+                                label = stringResource(R.string.action_delete),
+                                color = cs.error,
+                                onClick = { onRequestDelete(cat) },
+                            ),
                         ),
-                    ),
-                ) {
-                    MochiListRow(
-                        title = cat.name,
-                        chevron = true,
-                        leading = { MochiLucideIcon(cat.iconName) },
-                        onClick = { onEdit(cat) },
-                        modifier = Modifier.testTag("custom_category_row_${cat.id}"),
-                    )
+                    ) {
+                        MochiListRow(
+                            title = cat.name,
+                            chevron = true,
+                            leading = { MochiLucideIcon(cat.iconName) },
+                            onClick = { onEdit(cat) },
+                            modifier = Modifier.testTag("custom_category_row_${cat.id}"),
+                        )
+                    }
                 }
             }
             MochiListButton(
@@ -313,8 +315,8 @@ fun CategoryBudgetDialog(
     expenseCategories: List<LedgerCategory>,
     editingBudget: CategoryBudgetProgress?,
     onDismiss: () -> Unit,
-    onSave: (String, Long) -> Unit,
-    onDelete: ((String) -> Unit)? = null,
+    onSave: (String, Long, () -> Unit) -> Unit,
+    onDelete: ((String, () -> Unit) -> Unit)? = null,
 ) {
     var selectedCategoryId by remember(editingBudget) {
         mutableStateOf(editingBudget?.category?.id ?: expenseCategories.first().id)
@@ -344,8 +346,7 @@ fun CategoryBudgetDialog(
         onPrimary = {
             val cents = LedgerFormatters.parseYuanToCents(amountText)
             if (cents != null) {
-                onSave(selectedCategoryId, cents)
-                state.hide()
+                onSave(selectedCategoryId, cents) { state.hide() }
             } else {
                 showError = true
             }
@@ -407,8 +408,7 @@ fun CategoryBudgetDialog(
         confirmLabel = "移除",
         onConfirm = {
             showDeleteConfirm = false
-            editingBudget?.let { onDelete?.invoke(it.docId) }
-            state.hide()
+            editingBudget?.let { item -> onDelete?.invoke(item.docId) { state.hide() } }
         },
         onDismiss = { showDeleteConfirm = false },
     )
