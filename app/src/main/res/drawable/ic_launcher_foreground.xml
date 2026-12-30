@@ -1,33 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Crisp minimalist receipt silhouette -->
+    <!-- Subtle tilted back ledger sheet -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="9">
+        <path android:pathData="M45,29 L65,29 A10,10 0 0,1 75,39 L75,62 A10,10 0 0,1 65,72 L45,72 A10,10 0 0,1 35,62 L35,39 A10,10 0 0,1 45,29 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="75"
+                    android:endY="72"
+                    android:startX="35"
+                    android:startY="29"
+                    android:type="linear">
+                    <item
+                        android:color="#FFC8D6FF"
+                        android:offset="0.0" />
+                    <item
+                        android:color="#FF9BB4FA"
+                        android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+    <!-- Soft layered cast shadow behind front card -->
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M33,35 Q33,29 39,29 L69,29 Q75,29 75,35 L75,76.5 Q75,79.5 72.5,78.1 L69.2,76.2 Q68,75.5 66.8,76.2 L62.2,78.8 Q61,79.5 59.8,78.8 L55.2,76.2 Q54,75.5 52.8,76.2 L48.2,78.8 Q47,79.5 45.8,78.8 L41.2,76.2 Q40,75.5 38.8,76.2 L35.5,78.1 Q33,79.5 33,76.5 Z" />
-    <!-- Geometric ¥ mark -->
+        android:fillColor="#121D3299"
+        android:pathData="M41,36.5 L61,36.5 A12,12 0 0,1 73,48.5 L73,69 A12,12 0 0,1 61,81 L41,81 A12,12 0 0,1 29,69 L29,48.5 A12,12 0 0,1 41,36.5 Z" />
+    <path
+        android:fillColor="#201D3299"
+        android:pathData="M41,36.0 L61,36.0 A11,11 0 0,1 72,47.0 L72,69.0 A11,11 0 0,1 61,80.0 L41,80.0 A11,11 0 0,1 30,69.0 L30,47.0 A11,11 0 0,1 41,36.0 Z" />
+    <!-- Primary cobalt ledger card -->
+    <path android:pathData="M41,34 L61,34 A11,11 0 0,1 72,45 L72,67 A11,11 0 0,1 61,78 L41,78 A11,11 0 0,1 30,67 L30,45 A11,11 0 0,1 41,34 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="72"
+                android:endY="78"
+                android:startX="30"
+                android:startY="34"
+                android:type="linear">
+                <item
+                    android:color="#FF4066FF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF2641C7"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Delicate inner rim highlight -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M47,36.8 L54,44.8 L61,36.8 M54,44.8 L54,56.0 M47.5,47.6 L60.5,47.6 M47.5,52.2 L60.5,52.2"
-        android:strokeColor="#FF3F4D82"
+        android:pathData="M41,34.8 L61,34.8 A10.2,10.2 0 0,1 71.2,45 L71.2,67 A10.2,10.2 0 0,1 61,77.2 L41,77.2 A10.2,10.2 0 0,1 30.8,67 L30.8,45 A10.2,10.2 0 0,1 41,34.8 Z"
+        android:strokeColor="#28FFFFFF"
+        android:strokeWidth="0.9" />
+    <!-- Bold sculpted ¥ symbol -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43,45.5 L51,54.6 L59,45.5 M51,54.6 L51,66.6 M44,57.0 L58,57.0 M44,62.2 L58,62.2"
+        android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="2.9" />
-    <!-- Itemized ledger row 1 -->
-    <path
-        android:fillColor="#FFB9C3E1"
-        android:pathData="M41.5,61.0 L53.5,61.0 A1.5,1.5 0 0,1 53.5,64.0 L41.5,64.0 A1.5,1.5 0 0,1 41.5,61.0 Z" />
-    <path
-        android:fillColor="#FF46568E"
-        android:pathData="M62.0,61.0 L66.5,61.0 A1.5,1.5 0 0,1 66.5,64.0 L62.0,64.0 A1.5,1.5 0 0,1 62.0,61.0 Z" />
-    <!-- Itemized ledger row 2 -->
-    <path
-        android:fillColor="#FFD5DCF0"
-        android:pathData="M41.5,66.6 L50.0,66.6 A1.5,1.5 0 0,1 50.0,69.6 L41.5,69.6 A1.5,1.5 0 0,1 41.5,66.6 Z" />
-    <path
-        android:fillColor="#FF8E9BC4"
-        android:pathData="M62.0,66.6 L66.5,66.6 A1.5,1.5 0 0,1 66.5,69.6 L62.0,69.6 A1.5,1.5 0 0,1 62.0,66.6 Z" />
+        android:strokeWidth="3.7" />
 </vector>

@@ -16,13 +16,12 @@ object LedgerWidgetUpdater {
 
     fun refreshAll(context: Context) {
         val appContext = context.applicationContext
-        val manager = AppWidgetManager.getInstance(appContext)
-        val compactIds = manager.getAppWidgetIds(ComponentName(appContext, LedgerCompactWidgetProvider::class.java))
-        val wideIds = manager.getAppWidgetIds(ComponentName(appContext, LedgerWideWidgetProvider::class.java))
-        if (compactIds.isEmpty() && wideIds.isEmpty()) return
-
         scope.launch {
             runCatching {
+                val manager = AppWidgetManager.getInstance(appContext)
+                val compactIds = manager.getAppWidgetIds(ComponentName(appContext, LedgerCompactWidgetProvider::class.java))
+                val wideIds = manager.getAppWidgetIds(ComponentName(appContext, LedgerWideWidgetProvider::class.java))
+                if (compactIds.isEmpty() && wideIds.isEmpty()) return@runCatching
                 val dao = LedgerDatabase.getInstance(appContext).ledgerDao()
                 val snapshot = LedgerWidgetDataLoader.loadSnapshot(dao)
                 if (compactIds.isNotEmpty()) {

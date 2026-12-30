@@ -65,6 +65,7 @@ fun FastLedgerSheet(
     title: String,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    titleContent: (@Composable () -> Unit)? = null,
     progress: Animatable<Float, AnimationVector1D> = remember { Animatable(0f, visibilityThreshold = 0.002f) },
     reuseWarmSnapshot: Boolean = false,
     warmSnapshotKey: Any = 0,
@@ -224,6 +225,7 @@ fun FastLedgerSheet(
             Column(modifier = Modifier.fillMaxSize()) {
                 FastSheetDragHeader(
                     title = title,
+                    titleContent = titleContent,
                     grabberColor = cs.onSurfaceVariant.copy(alpha = 0.35f),
                     titleColor = cs.onSurface,
                     navigationIcon = navigationIcon,
@@ -289,6 +291,7 @@ fun FastLedgerSheet(
 @Composable
 private fun FastSheetDragHeader(
     title: String,
+    titleContent: (@Composable () -> Unit)?,
     grabberColor: Color,
     titleColor: Color,
     navigationIcon: (@Composable () -> Unit)?,
@@ -340,13 +343,17 @@ private fun FastSheetDragHeader(
                 navigationIcon?.invoke()
             }
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Text(
-                    text = title,
-                    style = MochiTheme.textStyles.navTitle,
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (titleContent != null) {
+                    titleContent()
+                } else {
+                    Text(
+                        text = title,
+                        style = MochiTheme.textStyles.navTitle,
+                        color = titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Box(modifier = Modifier.width(MochiButtonDefaults.BarItemSize), contentAlignment = Alignment.CenterEnd) {
                 actions?.invoke()

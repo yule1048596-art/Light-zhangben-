@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,7 +80,7 @@ fun CalendarHeatmapCard(
                         } else {
                             val selected = dayKey == selectedDayKey
                             val cellShape = MochiRoundedRectangle(10.dp)
-                            val bgColor = when {
+                            val targetBgColor = when {
                                 selected -> cs.primary
                                 cell.expenseCents > 0L -> cs.primary.copy(
                                     alpha = (0.08f + cell.heatIntensity * 0.22f).coerceIn(0.08f, 0.30f),
@@ -85,17 +88,33 @@ fun CalendarHeatmapCard(
                                 cell.incomeCents > 0L -> semantic.income.copy(alpha = 0.12f)
                                 else -> Color.Transparent
                             }
-                            val numColor = when {
+                            val targetNumColor = when {
                                 selected -> cs.onPrimary
                                 cell.slot.isToday -> cs.primary
                                 else -> cs.onSurface
                             }
-                            val subColor = when {
+                            val targetSubColor = when {
                                 selected -> cs.onPrimary.copy(alpha = 0.85f)
                                 cell.expenseCents > 0L -> semantic.expense
                                 cell.incomeCents > 0L -> semantic.income
                                 else -> cs.onSurfaceVariant
                             }
+                            val colorSpec = remember { tween<Color>(durationMillis = 180) }
+                            val bgColor by animateColorAsState(
+                                targetValue = targetBgColor,
+                                animationSpec = colorSpec,
+                                label = "cal_cell_bg",
+                            )
+                            val numColor by animateColorAsState(
+                                targetValue = targetNumColor,
+                                animationSpec = colorSpec,
+                                label = "cal_cell_num",
+                            )
+                            val subColor by animateColorAsState(
+                                targetValue = targetSubColor,
+                                animationSpec = colorSpec,
+                                label = "cal_cell_sub",
+                            )
                             val glow = rememberMochiGlowState()
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,

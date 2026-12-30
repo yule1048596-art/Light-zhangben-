@@ -19,18 +19,15 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.local.LocalUserProfile
 import com.example.data.local.ThemeMode
 import com.example.data.local.UserPreferencesRepository
 import com.example.ui.MainAppShell
 import com.example.ui.theme.QingLedgerTheme
 import com.example.widget.WidgetLaunchContract
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import ui.feice.mochi.icons.MochiLucide
 import ui.feice.mochi.utils.mochiEnableEdgeToEdge
 
 data class WidgetLaunchRequest(val token: Long, val action: String)
@@ -74,13 +71,10 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        val prefsRepo = UserPreferencesRepository(applicationContext)
         setContent {
-            LaunchedEffect(Unit) {
-                withContext(Dispatchers.IO) { MochiLucide.preload(applicationContext) }
-            }
-            val loadedProfile: LocalUserProfile? by prefsRepo.profileFlow.collectAsStateWithLifecycle(initialValue = null)
-            val profile = loadedProfile ?: return@setContent
+            val prefsRepo = remember { UserPreferencesRepository(applicationContext) }
+            val initialBootProfile = remember { prefsRepo.readBootProfile() }
+            val profile by prefsRepo.profileFlow.collectAsStateWithLifecycle(initialValue = initialBootProfile)
 
             val systemDark = isSystemInDarkTheme()
             val effectiveDark = when (profile.themeMode) {
@@ -96,7 +90,7 @@ class MainActivity : ComponentActivity() {
                 }
                 window.setBackgroundDrawable(ColorDrawable(bgColor))
             }
-            // Persist app-level night mode to Android 12+ WindowManager so future cold-launch splash matches in-app theme.
+            // Persist app-level night mode to Android 12+ WindowManager only when it actually changes.
             LaunchedEffect(profile.themeMode) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     delay(450L)
@@ -105,8 +99,12 @@ class MainActivity : ComponentActivity() {
                         ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
                         ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
                     }
-                    runCatching {
-                        getSystemService(UiModeManager::class.java)?.setApplicationNightMode(targetMode)
+                    if (prefsRepo.lastSyncedNightMode() != targetMode) {
+                        runCatching {
+                            getSystemService(UiModeManager::class.java)?.setApplicationNightMode(targetMode)
+                        }.onSuccess {
+                            prefsRepo.recordSyncedNightMode(targetMode)
+                        }
                     }
                 }
             }
@@ -148,13 +146,13 @@ class MainActivity : ComponentActivity() {
             val animators = mutableListOf<Animator>()
             runCatching { splashView.iconView }.getOrNull()?.let { icon ->
                 val liftPx = -18f * resources.displayMetrics.density
-                animators += ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.14f).apply { duration = 240L; interpolator = easeOut }
-                animators += ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.14f).apply { duration = 240L; interpolator = easeOut }
-                animators += ObjectAnimator.ofFloat(icon, View.TRANSLATION_Y, 0f, liftPx).apply { duration = 240L; interpolator = easeOut }
-                animators += ObjectAnimator.ofFloat(icon, View.ALPHA, 1f, 0f).apply { duration = 210L; interpolator = easeOut }
+                animators += ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.14f).apply { duration = 180L; interpolator = easeOut }
+                animators += ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.14f).apply { duration = 180L; interpolator = easeOut }
+                animators += ObjectAnimator.ofFloat(icon, View.TRANSLATION_Y, 0f, liftPx).apply { duration = 180L; interpolator = easeOut }
+                animators += ObjectAnimator.ofFloat(icon, View.ALPHA, 1f, 0f).apply { duration = 160L; interpolator = easeOut }
             }
             animators += ObjectAnimator.ofFloat(splashView, View.ALPHA, 1f, 0f).apply {
-                startDelay = 30L; duration = 320L; interpolator = easeOut
+                startDelay = 0L; duration = 220L; interpolator = easeOut
             }
             AnimatorSet().apply {
                 playTogether(animators)
@@ -168,6 +166,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val MAX_SPLASH_HOLD_MS = 650L
+        const val MAX_SPLASH_HOLD_MS = 450L
     }
 }

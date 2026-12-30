@@ -35,6 +35,7 @@ import com.example.data.local.LocalUserProfile
 import com.example.data.local.ThemeMode
 import com.example.data.local.UserProfileStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -233,6 +235,7 @@ class LedgerViewModel(
     private val userProfileStore: UserProfileStore,
     private val dataTransferRepository: LedgerDataTransferRepository =
         LedgerDataTransferRepository(repository.dao, userProfileStore),
+    private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
     private val _selectedMonth = MutableStateFlow(LedgerDateUtils.currentYearMonth())
@@ -361,11 +364,12 @@ class LedgerViewModel(
             }
             else -> LedgerDashboardState(isLoading = true)
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = LedgerDashboardState(isLoading = true),
-    )
+    }.flowOn(computationDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = LedgerDashboardState(isLoading = true),
+        )
 
     private fun buildDashboardState(
         rawTransactions: List<TransactionRecord>,

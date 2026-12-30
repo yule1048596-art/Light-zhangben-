@@ -131,6 +131,7 @@ fun MainAppShell(
         if (!state.isLoading) onInitialDataReady()
     }
 
+    var isFirstWidgetSync by remember { mutableStateOf(true) }
     LaunchedEffect(
         state.isLoading,
         state.totalRecordCount,
@@ -139,6 +140,10 @@ fun MainAppShell(
         state.monthlyBudgetLimitCents,
     ) {
         if (!state.isLoading) {
+            if (isFirstWidgetSync) {
+                isFirstWidgetSync = false
+                delay(1500L)
+            }
             LedgerWidgetUpdater.refreshAll(context)
         }
     }
@@ -153,7 +158,7 @@ fun MainAppShell(
             launch { entranceMotion.animateTo(1f, MochiMotionTokens.Page) }
         }
     }
-    val entranceOffsetPx = with(LocalDensity.current) { 16.dp.toPx() }
+    val entranceOffsetPx = with(LocalDensity.current) { 10.dp.toPx() }
 
     val tabState = rememberMochiTabScaffoldState()
     val toastState = rememberMochiToastState()
@@ -216,7 +221,8 @@ fun MainAppShell(
 
     LaunchedEffect(state.isLoading) {
         if (!state.isLoading && !addTxWarmed) {
-            delay(450L)
+            delay(1200L)
+            withFrameNanos { }
             addTxInitialType = preferredWarmType
             addTxWarmed = true
             addTxCleanSnapshotReady = true
@@ -324,9 +330,6 @@ fun MainAppShell(
     val entranceModifier = if (entranceMotion.value < 0.999f || entranceAlpha.value < 0.999f) {
         Modifier.graphicsLayer {
             val p = entranceMotion.value
-            val s = 0.968f + 0.032f * p
-            scaleX = s
-            scaleY = s
             translationY = (1f - p) * entranceOffsetPx
             alpha = entranceAlpha.value
         }
@@ -402,13 +405,11 @@ fun MainAppShell(
                 ) {
                     LedgerScreen(
                         state = state,
-                        onShiftMonth = viewModel::shiftMonth,
-                        onOpenMonthPicker = { openActiveSheet(ActiveSheet.PeriodPicker(StatsPeriodMode.MONTHLY)) },
+                        onSelectMonth = viewModel::selectMonth,
                         onSelectCalendarDay = viewModel::selectCalendarDay,
                         onSearchQueryChange = viewModel::updateSearchQuery,
                         onFilterTypeChange = viewModel::setFilterType,
                         onOpenBudgetDialog = { openActiveSheet(ActiveSheet.MonthlyBudget) },
-                        onOpenRecurringManager = { openActiveSheet(ActiveSheet.RecurringManager(null)) },
                         onPostAllDueRecurring = viewModel::postAllDueRecurringRules,
                         onAddClick = { openAddTxSheet(null, TransactionType.EXPENSE) },
                         onEditTransaction = { rec -> openAddTxSheet(rec, rec.resolvedType()) },

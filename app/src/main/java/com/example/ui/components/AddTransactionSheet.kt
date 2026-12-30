@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.annotation.SuppressLint
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -17,16 +18,20 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -61,11 +68,19 @@ import com.example.ui.AccountSummary
 import com.example.ui.theme.LocalLedgerColors
 import com.example.ui.theme.tabular
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiAlign
 import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiChip
-import ui.feice.mochi.basic.MochiChipGroup
-import ui.feice.mochi.basic.MochiListTextFieldRow
+import ui.feice.mochi.basic.MochiButtonDefaults
+import ui.feice.mochi.basic.MochiDropdown
+import ui.feice.mochi.basic.MochiDropdownDefaults
+import ui.feice.mochi.basic.MochiIconDropdown
+import ui.feice.mochi.basic.MochiItem
+import ui.feice.mochi.basic.MochiOpenMode
+import ui.feice.mochi.basic.MochiPopoverBox
+import ui.feice.mochi.basic.MochiPopoverDefaults
+import ui.feice.mochi.basic.MochiSegmentedBehavior
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.content.MochiBlurText
@@ -76,7 +91,6 @@ import ui.feice.mochi.effect.mask.mochiScrollFadeMask
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.picker.MochiDate
-import ui.feice.mochi.picker.MochiDateField
 import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
@@ -180,8 +194,14 @@ fun AddTransactionSheet(
     }
     var errorMessage by remember(openSessionId) { mutableStateOf<String?>(null) }
     var showDeleteConfirm by remember(openSessionId) { mutableStateOf(false) }
+    var accountMenuExpanded by remember(openSessionId) { mutableStateOf(false) }
+    var datePopoverExpanded by remember(openSessionId) { mutableStateOf(false) }
+    var overflowMenuExpanded by remember(openSessionId) { mutableStateOf(false) }
 
     val typeLabels = remember { persistentListOf("支出", "收入", "转账") }
+    val compactHeaderSegmentBehavior = remember {
+        MochiSegmentedBehavior(height = 36.dp, segmentPadding = 12.dp)
+    }
     val accentColor by key(openSessionId) {
         animateColorAsState(
             targetValue = when (selectedType) {
@@ -193,10 +213,70 @@ fun AddTransactionSheet(
         )
     }
     val currentDate = remember(occurredAtMillis) { millisToMochiDate(occurredAtMillis) }
+    val resolveAccountIcon: (String) -> String = remember(accountIconByName) {
+        { name ->
+            accountIconByName[name]
+                ?: LedgerCatalog.defaultAccounts.firstOrNull { it.name == name }?.type?.iconName
+                ?: "wallet"
+        }
+    }
+    val accountMenuItems = remember(resolvedAccounts, resolveAccountIcon) {
+        resolvedAccounts.map { acc ->
+            val iconName = resolveAccountIcon(acc)
+            MochiItem(
+                label = acc,
+                icon = { tint -> MochiLucideIcon(iconName, tint = tint, size = 18.dp) },
+            )
+        }.toImmutableList()
+    }
+    val canRefundEditing = editingRecord != null && editingRecord.resolvedType() == TransactionType.EXPENSE && onOpenRefund != null
+    val overflowItems = remember(editingRecord, canRefundEditing, onDelete) {
+        buildList {
+            if (canRefundEditing) {
+                val refundLabel = if (editingRecord.refundedCents > 0L) {
+                    "退款 / 报销（已冲抵 ¥${LedgerFormatters.formatCompactYuan(editingRecord.refundedCents)}）"
+                } else {
+                    "退款 / 报销"
+                }
+                add(
+                    MochiItem(
+                        label = refundLabel,
+                        icon = { tint -> MochiLucideIcon("rotate-ccw", tint = tint, size = 18.dp) },
+                    )
+                )
+            }
+            if (editingRecord != null && onDelete != null) {
+                add(
+                    MochiItem(
+                        label = "删除",
+                        destructive = true,
+                        icon = { tint -> MochiLucideIcon("trash", tint = tint, size = 18.dp) },
+                    )
+                )
+            }
+        }.toImmutableList()
+    }
 
     FastLedgerSheet(
         visible = visible,
-        title = if (editingRecord == null) stringResource(R.string.sheet_title_add) else stringResource(R.string.sheet_title_edit),
+        title = "",
+        titleContent = {
+            key(openSessionId) {
+                MochiSegmentedControl(
+                    selectedIndex = TransactionType.entries.indexOf(selectedType).coerceAtLeast(0),
+                    onSelect = { idx ->
+                        val next = TransactionType.entries[idx]
+                        if (selectedType != next) {
+                            selectedType = next
+                            errorMessage = null
+                        }
+                    },
+                    items = typeLabels,
+                    behavior = compactHeaderSegmentBehavior,
+                    modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 228.dp),
+                )
+            }
+        },
         onDismissRequest = onDismiss,
         progress = sheetProgress,
         reuseWarmSnapshot = reuseWarmSnapshot,
@@ -210,13 +290,29 @@ fun AddTransactionSheet(
                 MochiLucideIcon("x", optical = false, contentDescription = stringResource(R.string.action_close))
             }
         },
-        actions = if (editingRecord != null && onDelete != null) {
+        actions = if (editingRecord != null && overflowItems.isNotEmpty()) {
             {
-                MochiBarIconButton(
-                    onClick = { showDeleteConfirm = true },
-                    modifier = Modifier.testTag("sheet_delete_button"),
+                MochiIconDropdown(
+                    expanded = overflowMenuExpanded,
+                    onExpandedChange = { overflowMenuExpanded = it },
+                    items = overflowItems,
+                    onItemClick = { idx ->
+                        overflowMenuExpanded = false
+                        if (canRefundEditing && idx == 0) {
+                            onOpenRefund()
+                        } else if (onDelete != null) {
+                            showDeleteConfirm = true
+                        }
+                    },
+                    behavior = MochiDropdownDefaults.iconBehavior(
+                        openMode = MochiOpenMode.Detach,
+                        align = MochiAlign.End,
+                    ),
+                    menuWidth = 176.dp,
+                    size = MochiButtonDefaults.BarItemSize,
+                    modifier = Modifier.testTag("sheet_more_button"),
                 ) {
-                    MochiLucideIcon("trash", tint = cs.error, contentDescription = stringResource(R.string.action_delete))
+                    MochiLucideIcon("ellipsis", optical = false, contentDescription = "更多操作")
                 }
             }
         } else null,
@@ -226,86 +322,44 @@ fun AddTransactionSheet(
                 .fillMaxWidth()
                 .weight(1f)
                 .navigationBarsPadding()
-                .imePadding()
-                .padding(top = 6.dp),
+                .imePadding(),
         ) {
-            key(openSessionId) {
-                MochiSegmentedControl(
-                    selectedIndex = TransactionType.entries.indexOf(selectedType).coerceAtLeast(0),
-                    onSelect = { idx ->
-                        val next = TransactionType.entries[idx]
-                        if (selectedType != next) {
-                            selectedType = next
-                            errorMessage = null
-                        }
-                    },
-                    items = typeLabels,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                )
-            }
-
             val activeCategory = remember(selectedCategoryId, selectedType, customCategories) {
                 LedgerCatalog.findCategory(selectedCategoryId, selectedType, customCategories)
             }
-            val eyebrowText = errorMessage ?: if (selectedType == TransactionType.TRANSFER) {
-                "$selectedAccount → $selectedToAccount"
-            } else if (editingRecord != null && editingRecord.refundedCents > 0L) {
-                "${activeCategory.name}  $selectedAccount，实付 ¥${LedgerFormatters.formatCompactYuan(editingRecord.netAmountCents)}"
-            } else {
-                "${activeCategory.name}  $selectedAccount"
+            val eyebrowText = errorMessage ?: when {
+                selectedType == TransactionType.TRANSFER -> "$selectedAccount → $selectedToAccount"
+                editingRecord != null && editingRecord.refundedCents > 0L ->
+                    "编辑 · ${activeCategory.name} · 实付 ¥${LedgerFormatters.formatCompactYuan(editingRecord.netAmountCents)}"
+                editingRecord != null -> "编辑 · ${activeCategory.name}"
+                else -> activeCategory.name
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .heightIn(min = 84.dp)
+                    .padding(horizontal = 24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    key(openSessionId) {
-                        MochiBlurText(
-                            text = eyebrowText,
-                            style = MochiTheme.textStyles.footnote.emphasized(),
-                            color = if (errorMessage != null) cs.error else cs.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "¥${expression.ifEmpty { "0.00" }}",
-                        style = MochiTheme.textStyles.displayMedium.prominent().tabular(),
-                        color = accentColor,
-                        maxLines = 1,
-                        minFontScale = 0.58f,
-                        modifier = Modifier.testTag("sheet_amount_display"),
+                key(openSessionId) {
+                    MochiBlurText(
+                        text = eyebrowText,
+                        style = MochiTheme.textStyles.subhead,
+                        color = if (errorMessage != null) cs.error else cs.onSurfaceVariant,
                     )
                 }
-                if (editingRecord != null && editingRecord.resolvedType() == TransactionType.EXPENSE && onOpenRefund != null) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        MochiChip(
-                            label = if (editingRecord.refundedCents > 0L) {
-                                "已冲抵 ¥${LedgerFormatters.formatCompactYuan(editingRecord.refundedCents)}"
-                            } else {
-                                "退款 / 报销"
-                            },
-                            selected = editingRecord.refundedCents > 0L,
-                            onClick = onOpenRefund,
-                            modifier = Modifier.testTag("sheet_refund_button"),
-                        )
-                        MochiDateField(
-                            date = currentDate,
-                            onDateChange = { picked -> occurredAtMillis = mergeDateIntoMillis(picked, occurredAtMillis) },
-                            modifier = Modifier.testTag("sheet_date_button"),
-                        )
-                    }
-                } else {
-                    MochiDateField(
-                        date = currentDate,
-                        onDateChange = { picked -> occurredAtMillis = mergeDateIntoMillis(picked, occurredAtMillis) },
-                        modifier = Modifier.testTag("sheet_date_button"),
-                    )
-                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "¥${expression.ifEmpty { "0.00" }}",
+                    style = MochiTheme.textStyles.displayLarge.prominent().tabular(),
+                    color = accentColor,
+                    maxLines = 1,
+                    minFontScale = 0.52f,
+                    modifier = Modifier.testTag("sheet_amount_display"),
+                )
             }
 
             if (selectedType == TransactionType.TRANSFER) {
@@ -338,7 +392,7 @@ fun AddTransactionSheet(
                         }
                         errorMessage = null
                     },
-                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp).graphicsLayer { },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(max = 292.dp).graphicsLayer { },
                 )
             } else {
                 val categoryRows = remember(categories) { categories.chunked(4) }
@@ -346,20 +400,16 @@ fun AddTransactionSheet(
                     animateHeight = false,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
                         .padding(horizontal = 16.dp)
+                        .heightIn(max = 264.dp)
                         .graphicsLayer { },
                 ) {
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
                             .verticalScroll(categoryScrollState)
-                            .padding(horizontal = 8.dp, vertical = 14.dp),
-                        verticalArrangement = if (categories.size <= 8) {
-                            Arrangement.spacedBy(18.dp, Alignment.CenterVertically)
-                        } else {
-                            Arrangement.spacedBy(12.dp)
-                        },
+                            .padding(horizontal = 10.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         categoryRows.forEach { rowCats ->
                             Row(
@@ -372,8 +422,8 @@ fun AddTransactionSheet(
                                         label = cat.name,
                                         selected = selectedCategoryId == cat.id,
                                         onClick = { categoryByType[selectedType] = cat.id },
-                                        badgeSize = 50.dp,
-                                        iconSize = 23.dp,
+                                        badgeSize = 52.dp,
+                                        iconSize = 24.dp,
                                         testTag = "category_${cat.id}",
                                         modifier = Modifier.weight(1f),
                                     )
@@ -387,44 +437,155 @@ fun AddTransactionSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            key(openSessionId) {
-                MochiListCard(
-                    animateHeight = false,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .graphicsLayer { },
-                ) {
-                    if (selectedType != TransactionType.TRANSFER) {
-                        MochiChipGroup(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
-                            resolvedAccounts.forEach { acc ->
-                                MochiChip(label = acc, selected = selectedAccount == acc, onClick = { selectedAccount = acc })
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .height(0.5.dp)
-                                .background(cs.outlineVariant),
+            Spacer(modifier = Modifier.height(12.dp))
+            val popupPanelColor = if (cs.isDark) cs.surfaceContainerHigh else cs.surfaceContainerLowest
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (selectedType != TransactionType.TRANSFER) {
+                    MochiDropdown(
+                        expanded = accountMenuExpanded,
+                        onExpandedChange = { accountMenuExpanded = it },
+                        items = accountMenuItems,
+                        selectedIndex = resolvedAccounts.indexOf(selectedAccount).coerceAtLeast(0),
+                        onItemClick = { idx ->
+                            resolvedAccounts.getOrNull(idx)?.let { selectedAccount = it }
+                            errorMessage = null
+                        },
+                        buttonMinHeight = 38.dp,
+                        buttonCornerRadius = 999.dp,
+                        buttonPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
+                        menuWidth = 160.dp,
+                        behavior = MochiDropdownDefaults.behavior(
+                            openMode = MochiOpenMode.Detach,
+                            align = MochiAlign.Start,
+                        ),
+                        colors = MochiDropdownDefaults.dropdownColors(
+                            buttonColor = MochiDefaults.groupedContainer(),
+                            buttonContentColor = cs.onSurface,
+                            panelColor = popupPanelColor,
+                        ),
+                        modifier = Modifier.testTag("sheet_account_picker"),
+                    ) {
+                        MochiLucideIcon(
+                            name = resolveAccountIcon(selectedAccount),
+                            tint = cs.primary,
+                            size = 14.dp,
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = selectedAccount,
+                            style = MochiTheme.textStyles.footnote.emphasized(),
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        MochiLucideIcon(
+                            name = "chevron-down",
+                            tint = cs.onSurfaceVariant,
+                            size = 13.dp,
                         )
                     }
-                    MochiListTextFieldRow(
+                }
+                MochiPopoverBox(
+                    expanded = datePopoverExpanded,
+                    onExpandedChange = { datePopoverExpanded = it },
+                    width = 304.dp,
+                    anchorCornerRadius = 19.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                    colors = MochiPopoverDefaults.colors(
+                        panel = popupPanelColor,
+                        content = cs.onSurface,
+                    ),
+                    popover = {
+                        CompactDatePopoverCalendar(
+                            selectedDate = currentDate,
+                            onSelectDate = { picked ->
+                                occurredAtMillis = mergeDateIntoMillis(picked, occurredAtMillis)
+                                datePopoverExpanded = false
+                            },
+                        )
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .height(38.dp)
+                            .mochiPressDeform(scale = 0.96f, follow = 0.dp)
+                            .background(MochiDefaults.groupedContainer(), MochiCapsule)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { datePopoverExpanded = !datePopoverExpanded },
+                            )
+                            .padding(horizontal = 11.dp)
+                            .testTag("sheet_date_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        MochiLucideIcon(
+                            name = "calendar",
+                            tint = if (datePopoverExpanded) cs.primary else cs.onSurfaceVariant,
+                            size = 13.dp,
+                        )
+                        Text(
+                            text = formatCompactSheetDate(currentDate),
+                            style = MochiTheme.textStyles.footnote.emphasized(),
+                            color = if (datePopoverExpanded) cs.primary else cs.onSurface,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .background(MochiDefaults.groupedContainer(), MochiCapsule)
+                        .padding(horizontal = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    MochiLucideIcon(
+                        name = "pencil",
+                        tint = if (noteText.isNotEmpty()) cs.primary else cs.onSurfaceVariant,
+                        size = 13.dp,
+                    )
+                    BasicTextField(
                         value = noteText,
                         onValueChange = { if (it.length <= 120) noteText = it },
-                        label = "备注",
-                        placeholder = if (selectedType == TransactionType.TRANSFER) "如还信用卡、账户互转" else "如午餐、打车、咖啡",
+                        singleLine = true,
+                        textStyle = MochiTheme.textStyles.footnote.copy(color = cs.onSurface),
+                        cursorBrush = SolidColor(cs.primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); keyboardController?.hide() }),
-                        modifier = Modifier.testTag("sheet_note_input"),
+                        modifier = Modifier.weight(1f).testTag("sheet_note_input"),
+                        decorationBox = { innerTextField ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (noteText.isEmpty()) {
+                                    Text(
+                                        text = if (selectedType == TransactionType.TRANSFER) "转账备注…" else "备注…",
+                                        style = MochiTheme.textStyles.footnote,
+                                        color = cs.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
                     )
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
             val hasOperator = expression.contains("+") || expression.drop(1).contains("-")
+            val hasValidAmount = evaluateExpressionToCents(expression) != null
             AddSheetKeypadSection(
                 hasOperator = hasOperator,
+                hasValidAmount = hasValidAmount,
                 isSaving = isSaving,
                 onDigit = { errorMessage = null; expression = appendExpressionKey(expression, it) },
                 onBackspace = { errorMessage = null; if (expression.isNotEmpty()) expression = expression.dropLast(1) },
@@ -487,6 +648,7 @@ fun AddTransactionSheet(
 @Composable
 private fun AddSheetKeypadSection(
     hasOperator: Boolean,
+    hasValidAmount: Boolean,
     isSaving: Boolean,
     onDigit: (String) -> Unit,
     onBackspace: () -> Unit,
@@ -501,8 +663,8 @@ private fun AddSheetKeypadSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer { }
-                .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             KeypadRow(keys = listOf("7", "8", "9"), actionLabel = "退格", isBackspace = true, onKey = onDigit, onAction = onBackspace)
             KeypadRow(keys = listOf("4", "5", "6"), actionLabel = "+", onKey = onDigit, onAction = { onOperator('+') })
@@ -513,6 +675,7 @@ private fun AddSheetKeypadSection(
                 KeypadKey(label = "清零", isUtility = true, modifier = Modifier.weight(1f), onClick = onClear)
                 KeypadSaveKey(
                     hasOperator = hasOperator,
+                    hasValidAmount = hasValidAmount,
                     isSaving = isSaving,
                     modifier = Modifier.weight(1f).testTag("sheet_save_button"),
                     onClick = onSubmit,
@@ -549,7 +712,7 @@ private fun KeypadKey(
 
     Box(
         modifier = modifier
-            .height(54.dp)
+            .height(58.dp)
             .mochiPressDeform(scale = 0.94f, follow = 0.dp)
             .background(container, KeypadKeyShape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
@@ -570,16 +733,18 @@ private fun KeypadKey(
 @Composable
 private fun KeypadSaveKey(
     hasOperator: Boolean,
+    hasValidAmount: Boolean,
     isSaving: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val cs = MochiTheme.colorScheme
+    val ready = hasOperator || hasValidAmount
     Box(
         modifier = modifier
-            .height(54.dp)
+            .height(58.dp)
             .mochiPressDeform(scale = 0.94f, follow = 0.dp)
-            .background(cs.primary, KeypadKeyShape)
+            .background(if (ready) cs.primary else MochiDefaults.fill(), KeypadKeyShape)
             .clickable(
                 enabled = !isSaving,
                 interactionSource = remember { MutableInteractionSource() },
@@ -594,7 +759,7 @@ private fun KeypadSaveKey(
             MochiBlurText(
                 text = if (hasOperator) "=" else stringResource(R.string.action_save),
                 style = MochiTheme.textStyles.body.emphasized(),
-                color = cs.onPrimary,
+                color = if (ready) cs.onPrimary else cs.onSurfaceVariant,
             )
         }
     }
@@ -603,6 +768,21 @@ private fun KeypadSaveKey(
 private fun millisToMochiDate(millis: Long): MochiDate {
     val cal = Calendar.getInstance().apply { timeInMillis = millis }
     return MochiDate(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
+}
+
+private fun formatCompactSheetDate(date: MochiDate): String {
+    val today = Calendar.getInstance()
+    val todayYear = today.get(Calendar.YEAR)
+    val todayMonth = today.get(Calendar.MONTH) + 1
+    val todayDay = today.get(Calendar.DAY_OF_MONTH)
+    if (date.year == todayYear && date.month == todayMonth && date.day == todayDay) {
+        return "今天"
+    }
+    today.add(Calendar.DAY_OF_YEAR, -1)
+    if (date.year == today.get(Calendar.YEAR) && date.month == today.get(Calendar.MONTH) + 1 && date.day == today.get(Calendar.DAY_OF_MONTH)) {
+        return "昨天"
+    }
+    return if (date.year == todayYear) "${date.month}月${date.day}日" else "${date.year}/${date.month}/${date.day}"
 }
 
 private fun mergeDateIntoMillis(date: MochiDate, baseMillis: Long): Long {
@@ -691,8 +871,8 @@ private fun TransferAccountCard(
 
     MochiListCard(animateHeight = false, modifier = modifier) {
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -770,7 +950,7 @@ private fun TransferAccountCard(
                                 onClick = { onPickAccount(acc) },
                                 badgeSize = 44.dp,
                                 iconSize = 20.dp,
-                                modifier = Modifier.width(68.dp),
+                                modifier = Modifier.width(60.dp),
                             )
                         }
                     }
@@ -844,6 +1024,143 @@ private fun TransferSlotTile(
                 color = cs.onSurfaceVariant,
                 maxLines = 1,
             )
+        }
+    }
+}
+
+@SuppressLint("MochiInstantCounter") // Calendar grid day labels must not slot-roll 31 cells when paging months.
+@Composable
+private fun CompactDatePopoverCalendar(
+    selectedDate: MochiDate,
+    onSelectDate: (MochiDate) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MochiTheme.colorScheme
+    val selectedFill = MochiDefaults.selectedIndicator()
+    val selectedInk = MochiDefaults.selectedContent()
+    val today = remember {
+        val cal = Calendar.getInstance()
+        MochiDate(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
+    }
+    var displayYear by remember(selectedDate.year, selectedDate.month) { mutableIntStateOf(selectedDate.year) }
+    var displayMonth by remember(selectedDate.year, selectedDate.month) { mutableIntStateOf(selectedDate.month) }
+    val weekLabels = remember { listOf("一", "二", "三", "四", "五", "六", "日") }
+    val weeks = remember(displayYear, displayMonth) {
+        val cal = Calendar.getInstance().apply {
+            clear()
+            set(Calendar.YEAR, displayYear)
+            set(Calendar.MONTH, displayMonth - 1)
+            set(Calendar.DAY_OF_MONTH, 1)
+        }
+        val firstDayOffset = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
+        val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        buildList<MochiDate?> {
+            repeat(firstDayOffset) { add(null) }
+            for (d in 1..daysInMonth) add(MochiDate(displayYear, displayMonth, d))
+            while (size % 7 != 0) add(null)
+        }.chunked(7)
+    }
+    val shiftMonth: (Int) -> Unit = { delta ->
+        val total = displayYear * 12 + (displayMonth - 1) + delta
+        displayYear = total.floorDiv(12)
+        displayMonth = total.mod(12) + 1
+    }
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${displayYear}年${displayMonth}月",
+                style = MochiTheme.textStyles.titleSmall.emphasized().tabular(),
+                color = cs.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (displayYear != today.year || displayMonth != today.month) {
+                Text(
+                    text = "今天",
+                    style = MochiTheme.textStyles.footnote.emphasized(),
+                    color = cs.primary,
+                    modifier = Modifier
+                        .mochiPressDeform(scale = 0.92f, follow = 0.dp)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            displayYear = today.year
+                            displayMonth = today.month
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            listOf(-1 to "chevron-left", 1 to "chevron-right").forEach { (delta, icon) ->
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .mochiPressDeform(scale = 0.9f, follow = 0.dp)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { shiftMonth(delta) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MochiLucideIcon(
+                        name = icon,
+                        optical = false,
+                        tint = cs.onSurfaceVariant,
+                        size = 18.dp,
+                        contentDescription = if (delta < 0) "上个月" else "下个月",
+                    )
+                }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            weekLabels.forEach { label ->
+                Box(modifier = Modifier.weight(1f).height(24.dp), contentAlignment = Alignment.Center) {
+                    Text(text = label, style = MochiTheme.textStyles.labelSmall, color = cs.onSurfaceVariant)
+                }
+            }
+        }
+        weeks.forEach { week ->
+            Row(modifier = Modifier.fillMaxWidth()) {
+                week.forEach { date ->
+                    if (date == null) {
+                        Spacer(modifier = Modifier.weight(1f).height(40.dp))
+                    } else {
+                        val isSelected = date == selectedDate
+                        val isToday = date == today
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .mochiPressDeform(scale = 0.92f, follow = 0.dp)
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelectDate(date) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .then(if (isSelected) Modifier.background(selectedFill, CircleShape) else Modifier),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = date.day.toString(),
+                                    style = if (isSelected || isToday) MochiTheme.textStyles.body.emphasized().tabular() else MochiTheme.textStyles.body.tabular(),
+                                    color = when {
+                                        isSelected -> selectedInk
+                                        isToday -> cs.primary
+                                        else -> cs.onSurface
+                                    },
+                                )
+                                if (isToday && !isSelected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(bottom = 3.dp)
+                                            .size(3.dp)
+                                            .background(cs.primary, CircleShape),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

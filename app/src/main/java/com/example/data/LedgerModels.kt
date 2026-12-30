@@ -421,6 +421,8 @@ data class SpendingHeatmapData(
 object LedgerDateUtils {
     private val WeekDayShortLabels = arrayOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")
     private val WeekDaySingleLabels = arrayOf("一", "二", "三", "四", "五", "六", "日")
+    private val DayKeyFormat = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    private val TimeFormat = ThreadLocal.withInitial { SimpleDateFormat("HH:mm", Locale.US) }
 
     fun currentYearMonth(): String = yearMonthFromMillis(System.currentTimeMillis())
 
@@ -549,7 +551,7 @@ object LedgerDateUtils {
     }
 
     fun dayKey(millis: Long): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+        DayKeyFormat.get()!!.format(Date(millis))
 
     fun todayKey(): String = dayKey(System.currentTimeMillis())
 
@@ -750,7 +752,7 @@ object LedgerDateUtils {
     }
 
     fun formatTime(millis: Long): String =
-        SimpleDateFormat("HH:mm", Locale.US).format(Date(millis))
+        TimeFormat.get()!!.format(Date(millis))
 
     fun daysElapsedInMonth(yearMonth: String): Int {
         val nowYm = currentYearMonth()
