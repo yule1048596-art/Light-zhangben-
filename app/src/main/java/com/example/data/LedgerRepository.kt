@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import com.example.data.local.LedgerDao
 import com.example.data.local.LedgerDatabase
+import com.example.data.local.MemoryPhotoPaths
 import com.example.data.local.MonthlyBudgetEntity
 import com.example.data.local.TransactionEntity
 import com.example.data.local.TransactionRefundEntity
@@ -13,8 +14,15 @@ import java.util.UUID
 
 class LedgerRepository(
     val dao: LedgerDao,
+    val photos: LedgerPhotos? = null,
 ) {
-    constructor(context: Context) : this(LedgerDatabase.getInstance(context).ledgerDao())
+    constructor(context: Context) : this(
+        LedgerDatabase.getInstance(context).ledgerDao(),
+        LedgerPhotos(context, LedgerDatabase.getInstance(context).ledgerDao()),
+    )
+
+    private suspend fun <T> withPhotos(block: suspend () -> T): T =
+        if (photos == null) block() else photos.locked(block)
 
     fun observeTransactions(): Flow<List<TransactionRecord>> =
         dao.observeTransactions().map { list -> list.map { it.toRecord() } }
@@ -33,9 +41,34 @@ class LedgerRepository(
         accountName: String,
         occurredAtMillis: Long,
         toAccountName: String? = null,
-    ): Result<Unit> = runLocalWrite {
+        memoryNote: String = "",
+        photoFileNames: List<String> = emptyList(),
+    ): Result<Unit> = addTransactionReturningId(
+        type = type,
+        amountCents = amountCents,
+        categoryId = categoryId,
+        note = note,
+        accountName = accountName,
+        occurredAtMillis = occurredAtMillis,
+        toAccountName = toAccountName,
+        memoryNote = memoryNote,
+        photoFileNames = photoFileNames,
+    ).map { }
+
+    suspend fun addTransactionReturningId(
+        type: TransactionType,
+        amountCents: Long,
+        categoryId: String,
+        note: String,
+        accountName: String,
+        occurredAtMillis: Long,
+        toAccountName: String? = null,
+        memoryNote: String = "",
+        photoFileNames: List<String> = emptyList(),
+    ): Result<String> = try {
+        val id = UUID.randomUUID().toString()
         val entity = buildTransactionEntity(
-            id = UUID.randomUUID().toString(),
+            id = id,
             type = type,
             amountCents = amountCents,
             categoryId = categoryId,
@@ -44,8 +77,15 @@ class LedgerRepository(
             occurredAtMillis = occurredAtMillis,
             toAccountName = toAccountName,
             createdAtMillis = System.currentTimeMillis(),
+            memoryNote = memoryNote,
+            photoFileNames = photoFileNames,
         )
-        dao.upsertTransaction(entity)
+        withPhotos { dao.upsertTransaction(entity) }
+        Result.success(id)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     suspend fun updateTransaction(
@@ -57,37 +97,86 @@ class LedgerRepository(
         accountName: String,
         occurredAtMillis: Long,
         toAccountName: String? = null,
+        memoryNote: String = "",
+        photoFileNames: List<String> = emptyList(),
+    ): Result<Unit> = runLocalWrite {
+        withPhotos {
+            require(transactionId.isNotBlank()) { "账单 ID 不能为空" }
+            val existingRefunds = dao.getRefundsForTransactionOnce(transactionId)
+            val totalRefunded = existingRefunds.sumOf { it.amountCents }
+            if (totalRefunded > 0L) {
+                require(type == TransactionType.EXPENSE) { "该支出已有退款/报销记录，请先移除后再修改类型" }
+                require(amountCents >= totalRefunded) { "金额不能小于已冲抵的 ${LedgerFormatters.formatYuan(totalRefunded)}" }
+            }
+            val existing = dao.getTransactionById(transactionId)
+            val hasMemoryAfter = memoryNote.isNotBlank() || photoFileNames.isNotEmpty()
+            val preservedEcho = if (hasMemoryAfter && existing != null) {
+                val previous = existing.toRecord()
+                if (previous.memoryNote == memoryNote.trim() && previous.photoFileNames == photoFileNames) {
+                    previous.aiEcho
+                } else {
+                    // Keep the previous postcard until the user explicitly requests a new one.
+                    previous.aiEcho.copy(generatedAtMillis = 0L)
+                }
+            } else {
+                TransactionAiEcho()
+            }
+            val now = System.currentTimeMillis()
+            val entity = buildTransactionEntity(
+                id = transactionId,
+                type = type,
+                amountCents = amountCents,
+                categoryId = categoryId,
+                note = note,
+                accountName = accountName,
+                occurredAtMillis = occurredAtMillis,
+                toAccountName = toAccountName,
+                createdAtMillis = existing?.createdAtMillis ?: now,
+                updatedAtMillis = now,
+                memoryNote = memoryNote,
+                photoFileNames = photoFileNames,
+                aiEcho = preservedEcho,
+            )
+            dao.upsertTransaction(entity)
+            val obsolete = existing?.toRecord()?.photoFileNames.orEmpty() - photoFileNames.toSet()
+            photos?.afterDelete(obsolete)
+        }
+    }
+
+    suspend fun saveTransactionAiEcho(
+        transactionId: String,
+        aiEcho: TransactionAiEcho,
     ): Result<Unit> = runLocalWrite {
         require(transactionId.isNotBlank()) { "账单 ID 不能为空" }
-        val existingRefunds = dao.getRefundsForTransactionOnce(transactionId)
-        val totalRefunded = existingRefunds.sumOf { it.amountCents }
-        if (totalRefunded > 0L) {
-            require(type == TransactionType.EXPENSE) { "该支出已有退款/报销记录，请先移除后再修改类型" }
-            require(amountCents >= totalRefunded) { "金额不能小于已冲抵的 ${LedgerFormatters.formatYuan(totalRefunded)}" }
-        }
-        val existing = dao.getTransactionById(transactionId)
-        val now = System.currentTimeMillis()
-        val entity = buildTransactionEntity(
+        dao.updateTransactionAiEcho(
             id = transactionId,
-            type = type,
-            amountCents = amountCents,
-            categoryId = categoryId,
-            note = note,
-            accountName = accountName,
-            occurredAtMillis = occurredAtMillis,
-            toAccountName = toAccountName,
-            createdAtMillis = existing?.createdAtMillis ?: now,
-            updatedAtMillis = now,
+            aiTitle = aiEcho.title.trim().take(24),
+            aiReply = aiEcho.reply.trim().take(260),
+            aiQuote = aiEcho.quote.trim().take(180),
+            aiQuoteSource = aiEcho.quoteSource.trim().take(64),
+            aiQuoteKind = aiEcho.quoteKind.trim().take(16),
+            aiFollowUpQuestion = aiEcho.followUpQuestion.trim().take(80),
+            userFollowUpReply = aiEcho.userFollowUpReply.trim().take(300),
+            aiFollowUpClosing = aiEcho.followUpClosing.trim().take(200),
+            aiGeneratedAtMillis = aiEcho.generatedAtMillis,
+            updatedAtMillis = System.currentTimeMillis(),
         )
-        dao.upsertTransaction(entity)
     }
 
     suspend fun deleteTransaction(transactionId: String): Result<Unit> = runLocalWrite {
         require(transactionId.isNotBlank()) { "账单 ID 不能为空" }
-        dao.deleteTransactionWithRefundsAtomic(transactionId)
+        withPhotos {
+            val names = dao.getTransactionById(transactionId)?.toRecord()?.photoFileNames.orEmpty()
+            dao.deleteTransactionWithRefundsAtomic(transactionId)
+            photos?.afterDelete(names)
+        }
     }
 
-    suspend fun restoreTransaction(record: TransactionRecord): Result<Boolean> = try {
+    suspend fun restoreTransaction(record: TransactionRecord): Result<Boolean> = withPhotos {
+        restoreDeleted(record)
+    }
+
+    private suspend fun restoreDeleted(record: TransactionRecord): Result<Boolean> = try {
         require(record.id.isNotBlank()) { "账单 ID 不能为空" }
         val existing = dao.getTransactionById(record.id)
         if (existing != null) {
@@ -105,6 +194,9 @@ class LedgerRepository(
                 toAccountName = record.toAccountName,
                 createdAtMillis = record.createdAtMillis.takeIf { it > 0L } ?: now,
                 updatedAtMillis = now,
+                memoryNote = record.memoryNote,
+                photoFileNames = record.photoFileNames,
+                aiEcho = record.aiEcho,
             )
             val childEntities = record.refunds.mapNotNull { ref ->
                 if (ref.id.isBlank() || ref.amountCents !in 1L..MAX_AMOUNT_CENTS) return@mapNotNull null
@@ -256,7 +348,10 @@ class LedgerRepository(
     }
 
     suspend fun clearAllData(): Result<Unit> = runLocalWrite {
-        dao.clearAllLedgerData()
+        withPhotos {
+            dao.clearAllLedgerData()
+            photos?.clear()
+        }
     }
 
     private fun buildTransactionEntity(
@@ -270,8 +365,13 @@ class LedgerRepository(
         toAccountName: String?,
         createdAtMillis: Long,
         updatedAtMillis: Long = createdAtMillis,
+        memoryNote: String = "",
+        photoFileNames: List<String> = emptyList(),
+        aiEcho: TransactionAiEcho = TransactionAiEcho(),
     ): TransactionEntity {
         val sanitizedNote = note.trim().take(120)
+        val sanitizedMemoryNote = memoryNote.trim().take(MAX_MEMORY_NOTE_LENGTH)
+        val sanitizedPhotoPaths = MemoryPhotoPaths.encode(photoFileNames)
         val sanitizedAccount = accountName.trim().ifEmpty { "微信支付" }.take(30)
         val sanitizedToAccount = toAccountName?.trim()?.takeIf { it.isNotEmpty() }?.take(30)
         val sanitizedCategory = if (type == TransactionType.TRANSFER) "transfer" else categoryId.trim().take(40)
@@ -298,6 +398,17 @@ class LedgerRepository(
             yearMonth = yearMonth,
             createdAtMillis = createdAtMillis,
             updatedAtMillis = updatedAtMillis,
+            memoryNote = sanitizedMemoryNote,
+            photoPaths = sanitizedPhotoPaths,
+            aiTitle = aiEcho.title.trim().take(24),
+            aiReply = aiEcho.reply.trim().take(260),
+            aiQuote = aiEcho.quote.trim().take(180),
+            aiQuoteSource = aiEcho.quoteSource.trim().take(64),
+            aiQuoteKind = aiEcho.quoteKind.trim().take(16),
+            aiFollowUpQuestion = aiEcho.followUpQuestion.trim().take(80),
+            userFollowUpReply = aiEcho.userFollowUpReply.trim().take(300),
+            aiFollowUpClosing = aiEcho.followUpClosing.trim().take(200),
+            aiGeneratedAtMillis = aiEcho.generatedAtMillis,
         )
     }
 
@@ -312,6 +423,7 @@ class LedgerRepository(
 
     private companion object {
         val YEAR_MONTH_PATTERN = Regex("^[0-9]{4}-(0[1-9]|1[0-2])$")
+        const val MAX_MEMORY_NOTE_LENGTH = 1000
         const val MAX_AMOUNT_CENTS = 100_000_000_000L
         const val MIN_EPOCH_MILLIS = 946_684_800_000L
         const val MAX_EPOCH_MILLIS = 4_102_444_800_000L

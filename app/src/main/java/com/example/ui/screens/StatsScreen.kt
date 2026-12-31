@@ -37,6 +37,8 @@ import com.example.ui.LedgerDashboardState
 import com.example.ui.MonthlyTrendPoint
 import com.example.ui.StatsPeriodMode
 import com.example.ui.components.LedgerAmountCounter
+import com.example.ui.components.MemoryEntryCard
+import com.example.ui.components.MemoryGalleryScope
 import com.example.ui.components.SpendingHeatmapContent
 import com.example.ui.components.TransactionListRow
 import com.example.ui.components.WeekDayStripCard
@@ -80,6 +82,7 @@ fun StatsScreen(
     onStatsTypeChange: (TransactionType) -> Unit,
     onAddCategoryBudget: () -> Unit,
     onEditCategoryBudget: (CategoryBudgetProgress) -> Unit,
+    onOpenMemoryGallery: (MemoryGalleryScope) -> Unit,
     onEditTransaction: (TransactionRecord) -> Unit,
     onOpenRefundTransaction: (TransactionRecord) -> Unit,
     onSwipeDeleteTransaction: (TransactionRecord) -> Unit,
@@ -195,9 +198,11 @@ fun StatsScreen(
                 annualStatsItems(
                     annual = annual,
                     annualHeatmap = state.annualHeatmap,
+                    annualMemories = state.annualMemories,
                     activeType = activeType,
                     categoryShareHeader = categoryShareHeader,
                     onStatsTypeChange = onStatsTypeChange,
+                    onOpenMemoryGallery = { onOpenMemoryGallery(MemoryGalleryScope.ANNUAL) },
                     onJumpToDay = { dayKey ->
                         onSelectDay(dayKey)
                         periodMode = StatsPeriodMode.DAILY
@@ -213,6 +218,7 @@ fun StatsScreen(
                 onStatsTypeChange = onStatsTypeChange,
                 onAddCategoryBudget = onAddCategoryBudget,
                 onEditCategoryBudget = onEditCategoryBudget,
+                onOpenMemoryGallery = { onOpenMemoryGallery(MemoryGalleryScope.MONTHLY) },
                 onJumpToDay = { dayKey ->
                     onSelectDay(dayKey)
                     periodMode = StatsPeriodMode.DAILY
@@ -611,9 +617,11 @@ private fun LazyListScope.dailyStatsItems(
 private fun LazyListScope.annualStatsItems(
     annual: AnnualReportData,
     annualHeatmap: SpendingHeatmapData?,
+    annualMemories: List<TransactionRecord>,
     activeType: TransactionType,
     categoryShareHeader: String,
     onStatsTypeChange: (TransactionType) -> Unit,
+    onOpenMemoryGallery: () -> Unit,
     onJumpToDay: (String) -> Unit,
 ) {
     item(key = "annual_readout") {
@@ -621,6 +629,15 @@ private fun LazyListScope.annualStatsItems(
             annual = annual,
             activeType = activeType,
             onStatsTypeChange = onStatsTypeChange,
+        )
+    }
+    item(key = "annual_memories_${annual.year}") {
+        MemoryEntryCard(
+            title = "${annual.year}年时光印记",
+            memories = annualMemories,
+            emptyHint = "回看这一年值得记住的画面与手记",
+            onClick = onOpenMemoryGallery,
+            modifier = Modifier.testTag("stats_annual_memories_card"),
         )
     }
     if (annualHeatmap != null) {
@@ -686,6 +703,7 @@ private fun LazyListScope.monthlyStatsItems(
     onStatsTypeChange: (TransactionType) -> Unit,
     onAddCategoryBudget: () -> Unit,
     onEditCategoryBudget: (CategoryBudgetProgress) -> Unit,
+    onOpenMemoryGallery: () -> Unit,
     onJumpToDay: (String) -> Unit,
 ) {
     val totalCents = if (activeType == TransactionType.INCOME) state.monthlyIncomeCents else state.monthlyExpenseCents
@@ -695,6 +713,15 @@ private fun LazyListScope.monthlyStatsItems(
             activeType = activeType,
             totalCents = totalCents,
             onStatsTypeChange = onStatsTypeChange,
+        )
+    }
+    item(key = "monthly_memories_${state.selectedMonth}") {
+        MemoryEntryCard(
+            title = "本月时光印记",
+            memories = state.monthlyMemories,
+            emptyHint = "为值得记住的消费附上照片或手记",
+            onClick = onOpenMemoryGallery,
+            modifier = Modifier.testTag("stats_monthly_memories_card"),
         )
     }
     if (state.categoryStats.isEmpty()) {

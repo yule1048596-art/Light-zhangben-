@@ -8,6 +8,7 @@ import com.example.data.CategoryBudgetRecord
 import com.example.data.CustomCategoryRecord
 import com.example.data.MonthlyBudgetRecord
 import com.example.data.RecurringRuleRecord
+import com.example.data.TransactionAiEcho
 import com.example.data.TransactionRecord
 import com.example.data.TransactionRefundRecord
 
@@ -30,6 +31,17 @@ data class TransactionEntity(
     val yearMonth: String,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
+    val memoryNote: String = "",
+    val photoPaths: String = "",
+    val aiTitle: String = "",
+    val aiReply: String = "",
+    val aiQuote: String = "",
+    val aiQuoteSource: String = "",
+    val aiQuoteKind: String = "",
+    val aiFollowUpQuestion: String = "",
+    val userFollowUpReply: String = "",
+    val aiFollowUpClosing: String = "",
+    val aiGeneratedAtMillis: Long = 0L,
 ) {
     fun toRecord(): TransactionRecord = TransactionRecord(
         id = id,
@@ -43,6 +55,19 @@ data class TransactionEntity(
         yearMonth = yearMonth,
         createdAtMillis = createdAtMillis,
         updatedAtMillis = updatedAtMillis,
+        memoryNote = memoryNote,
+        photoFileNames = MemoryPhotoPaths.decode(photoPaths),
+        aiEcho = TransactionAiEcho(
+            title = aiTitle,
+            reply = aiReply,
+            quote = aiQuote,
+            quoteSource = aiQuoteSource,
+            quoteKind = aiQuoteKind,
+            followUpQuestion = aiFollowUpQuestion,
+            userFollowUpReply = userFollowUpReply,
+            followUpClosing = aiFollowUpClosing,
+            generatedAtMillis = aiGeneratedAtMillis,
+        ),
     )
 }
 

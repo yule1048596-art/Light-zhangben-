@@ -173,4 +173,10 @@
     <string name="shortcut_add_expense">记一笔支出</string>
     <string name="shortcut_add_income">记一笔收入</string>
     <string name="shortcut_add_transfer">账户转账</string>
+
+    <!-- Time Memories -->
+    <string name="memory_gallery_title">时光印记</string>
+    <string name="memory_composer_title">留存这段经历</string>
+    <string name="memory_postcard_title">时光明信片</string>
+    <string name="ai_echo_settings_title">AI 时光回响</string>
 </resources>

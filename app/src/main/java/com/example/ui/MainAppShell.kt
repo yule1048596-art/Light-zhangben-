@@ -51,13 +51,18 @@ import com.example.data.RecurringRuleRecord
 import com.example.data.TransactionRecord
 import com.example.data.TransactionType
 import com.example.data.local.LedgerDatabase
+import com.example.ui.components.LedgerConfirmDialog
 import com.example.data.local.UserPreferencesRepository
 import com.example.ui.components.AccountEditorDialog
 import com.example.ui.components.AddTransactionSheet
+import com.example.ui.components.AiEchoSettingsSheet
 import com.example.ui.components.BudgetDialog
 import com.example.ui.components.CategoryBudgetDialog
 import com.example.ui.components.CategoryManagerSheet
 import com.example.ui.components.DataTransferSheet
+import com.example.ui.components.MemoryGalleryScope
+import com.example.ui.components.MemoryGallerySheet
+import com.example.ui.components.MemoryPostcardSheet
 import com.example.ui.components.PeriodPickerSheet
 import com.example.ui.components.RecurringManagerSheet
 import com.example.ui.components.TransactionRefundSheet
@@ -97,6 +102,9 @@ private sealed interface ActiveSheet {
     data object CategoryManager : ActiveSheet { override val isLarge: Boolean = true }
     data object DataTransfer : ActiveSheet { override val isLarge: Boolean = true }
     data object WidgetGallery : ActiveSheet { override val isLarge: Boolean = true }
+    data class MemoryGallery(val initialScope: MemoryGalleryScope) : ActiveSheet { override val isLarge: Boolean = true }
+    data class MemoryPostcard(val transactionId: String) : ActiveSheet { override val isLarge: Boolean = true }
+    data object AiEchoSettings : ActiveSheet { override val isLarge: Boolean = true }
     data object ProfileEdit : ActiveSheet { override val isLarge: Boolean = false }
     data class PeriodPicker(val mode: StatsPeriodMode) : ActiveSheet {
         override val isLarge: Boolean get() = mode == StatsPeriodMode.DAILY
@@ -117,15 +125,18 @@ fun MainAppShell(
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) { "APPLICATION_KEY missing from CreationExtras" }
                 val dao = LedgerDatabase.getInstance(app).ledgerDao()
-                LedgerViewModel(LedgerRepository(dao), LedgerExtendedRepository(dao), UserPreferencesRepository(app))
+                LedgerViewModel(LedgerRepository(app), LedgerExtendedRepository(dao), UserPreferencesRepository(app))
             }
         }
     )
 
     val state by viewModel.dashboardState.collectAsStateWithLifecycle()
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val aiEchoConfig by viewModel.echoes.aiEchoConfig.collectAsStateWithLifecycle()
+    val aiEchoUiState by viewModel.echoes.aiEchoUiState.collectAsStateWithLifecycle()
+    val pendingSend by viewModel.echoes.pendingSend.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
-    val transferState by viewModel.transferState.collectAsStateWithLifecycle()
+    val transferState by viewModel.transfers.transferState.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.isLoading) {
         if (!state.isLoading) onInitialDataReady()
@@ -164,7 +175,7 @@ fun MainAppShell(
     val toastState = rememberMochiToastState()
     val toastScope = rememberCoroutineScope()
     val largeSheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Large))
-    val mediumSheetState = rememberMochiSheetState()
+    val mediumSheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
 
     fun openActiveSheet(sheet: ActiveSheet) {
@@ -434,6 +445,7 @@ fun MainAppShell(
                     onStatsTypeChange = viewModel::setStatsType,
                     onAddCategoryBudget = { openActiveSheet(ActiveSheet.CategoryBudget(null)) },
                     onEditCategoryBudget = { item -> openActiveSheet(ActiveSheet.CategoryBudget(item)) },
+                    onOpenMemoryGallery = { scope -> openActiveSheet(ActiveSheet.MemoryGallery(scope)) },
                     onEditTransaction = { rec -> openAddTxSheet(rec, rec.resolvedType()) },
                     onOpenRefundTransaction = { rec -> openActiveSheet(ActiveSheet.TransactionRefund(rec.id)) },
                     onSwipeDeleteTransaction = { rec ->
@@ -459,6 +471,7 @@ fun MainAppShell(
 
                 else -> ProfileScreen(
                     userProfile = userProfile,
+                    aiEchoConfig = aiEchoConfig,
                     state = state,
                     onOpenEditProfile = { openActiveSheet(ActiveSheet.ProfileEdit) },
                     onUpdateThemeMode = viewModel::updateThemeMode,
@@ -469,7 +482,11 @@ fun MainAppShell(
                     onOpenCategoryBudgetDialog = { openActiveSheet(ActiveSheet.CategoryBudget(null)) },
                     onOpenDataTransfer = { openActiveSheet(ActiveSheet.DataTransfer) },
                     onOpenWidgetGallery = { openActiveSheet(ActiveSheet.WidgetGallery) },
-                    onClearAllData = { viewModel.clearAllLocalData() },
+                    onOpenMemoryGallery = { openActiveSheet(ActiveSheet.MemoryGallery(MemoryGalleryScope.ALL)) },
+                    onOpenAiEchoSettings = { openActiveSheet(ActiveSheet.AiEchoSettings) },
+                    onClearAllData = {
+                        viewModel.clearAllLocalData()
+                    },
                 )
             }
         }
@@ -565,6 +582,7 @@ fun MainAppShell(
             is ActiveSheet.Account -> AccountEditorDialog(
                 state = mediumSheetState,
                 editingAccount = sheet.editing,
+                allowDelete = state.accountSummaries.size > 1,
                 onDismiss = { if (activeSheet == sheet) activeSheet = null },
                 onSave = { docId, name, type, initCents, hex, onDone ->
                     viewModel.saveAccount(docId, name, type, initCents, hex, onDone)
@@ -645,22 +663,73 @@ fun MainAppShell(
                 customCategories = state.customCategories,
                 accountNames = accountNames,
                 onDismiss = {
-                    viewModel.clearPendingTransfer()
+                    viewModel.transfers.clearPendingTransfer()
                     if (activeSheet == sheet) activeSheet = null
                 },
-                onExportJson = viewModel::exportJsonBackupToUri,
-                onExportCsv = viewModel::exportCsvToUri,
-                onInspectJsonBackup = viewModel::inspectJsonBackupUri,
-                onConfirmRestoreJson = viewModel::confirmRestoreJsonBackup,
-                onInspectBillCsv = viewModel::inspectBillCsvUri,
-                onConfirmImportBillCsv = viewModel::confirmImportBillCsv,
-                onClearPending = viewModel::clearPendingTransfer,
+                onExportBackup = viewModel.transfers::exportBackupToUri,
+                onExportCsv = viewModel.transfers::exportCsvToUri,
+                onInspectBackup = viewModel.transfers::inspectBackupUri,
+                onConfirmRestoreBackup = viewModel.transfers::confirmRestoreBackup,
+                onInspectBillCsv = viewModel.transfers::inspectBillCsvUri,
+                onConfirmImportBillCsv = viewModel.transfers::confirmImportBillCsv,
+                onClearPending = viewModel.transfers::clearPendingTransfer,
             )
             ActiveSheet.WidgetGallery -> WidgetGallerySheet(
                 state = largeSheetState,
                 dashboardState = state,
                 onDismiss = { if (activeSheet == sheet) activeSheet = null },
                 onShowMessage = { msg -> toastScope.launch { toastState.enqueue(title = msg) } },
+            )
+            is ActiveSheet.MemoryGallery -> MemoryGallerySheet(
+                state = largeSheetState,
+                initialScope = sheet.initialScope,
+                selectedMonth = state.selectedMonth,
+                selectedYear = state.selectedYear,
+                monthlyMemories = state.monthlyMemories,
+                annualMemories = state.annualMemories,
+                allMemories = state.allMemories,
+                customCategories = state.customCategories,
+                aiUiState = aiEchoUiState,
+                aiConfigured = aiEchoConfig.isConfigured,
+                onGenerateEcho = { id -> viewModel.echoes.requestSend(context, id) },
+                onRefreshQuote = { id -> viewModel.echoes.requestSend(context, id, refresh = true) },
+                onSubmitFollowUp = { id, reply -> viewModel.echoes.requestSend(context, id, reply = reply) },
+                onOpenAiSettings = { openActiveSheet(ActiveSheet.AiEchoSettings) },
+                onOpenTransaction = { rec ->
+                    largeSheetState.hide()
+                    activeSheet = null
+                    openAddTxSheet(rec, rec.resolvedType())
+                },
+                onDismiss = { if (activeSheet == sheet) activeSheet = null },
+            )
+            is ActiveSheet.MemoryPostcard -> MemoryPostcardSheet(
+                state = largeSheetState,
+                record = state.transactionsById[sheet.transactionId],
+                customCategories = state.customCategories,
+                aiUiState = aiEchoUiState,
+                aiConfigured = aiEchoConfig.isConfigured,
+                onGenerateEcho = { id -> viewModel.echoes.requestSend(context, id) },
+                onRefreshQuote = { id -> viewModel.echoes.requestSend(context, id, refresh = true) },
+                onSubmitFollowUp = { id, reply -> viewModel.echoes.requestSend(context, id, reply = reply) },
+                onOpenSettings = { openActiveSheet(ActiveSheet.AiEchoSettings) },
+                onEditTransaction = { rec ->
+                    largeSheetState.hide()
+                    activeSheet = null
+                    openAddTxSheet(rec, rec.resolvedType())
+                },
+                onDismiss = { if (activeSheet == sheet) activeSheet = null },
+            )
+            ActiveSheet.AiEchoSettings -> AiEchoSettingsSheet(
+                state = largeSheetState,
+                config = aiEchoConfig,
+                uiState = aiEchoUiState,
+                onClearTestResult = viewModel.echoes::clearAiTestResult,
+                onFetchModels = viewModel.echoes::fetchAiModels,
+                onTestConnection = viewModel.echoes::testAiEchoConnection,
+                onSaveProfile = viewModel.echoes::saveProviderProfile,
+                onActivateProvider = viewModel.echoes::activateProvider,
+                onUpdateBehavior = viewModel.echoes::updateEchoBehavior,
+                onDismiss = { if (activeSheet == sheet) activeSheet = null },
             )
             ActiveSheet.ProfileEdit -> ProfileEditSheet(
                 state = mediumSheetState,
@@ -706,8 +775,29 @@ fun MainAppShell(
                 defaultAccountName = userProfile.lastUsedAccount,
                 isSaving = isSaving,
                 onDismiss = { addTxVisible = false },
-                onSave = { id, type, amount, catId, note, acc, ts, toAcc, onDone ->
-                    viewModel.saveTransaction(id, type, amount, catId, note, acc, ts, toAcc) {
+                onSave = { id, type, amount, catId, note, acc, ts, toAcc, memNote, memPhotos, onDone ->
+                    val prev = id?.let { state.transactionsById[it] }
+                    val hasMemory = memNote.isNotBlank() || memPhotos.isNotEmpty()
+                    val memoryChanged = prev == null || prev.memoryNote != memNote.trim() || prev.photoFileNames != memPhotos
+                    val shouldPopPostcard = hasMemory && aiEchoConfig.isConfigured && (prev == null || memoryChanged || !prev.aiEcho.hasEcho)
+                    viewModel.saveTransaction(
+                        existingId = id,
+                        type = type,
+                        amountCents = amount,
+                        categoryId = catId,
+                        note = note,
+                        accountName = acc,
+                        occurredAtMillis = ts,
+                        toAccountName = toAcc,
+                        memoryNote = memNote,
+                        photoFileNames = memPhotos,
+                        onSavedId = if (shouldPopPostcard) {
+                            { savedId ->
+                                openActiveSheet(ActiveSheet.MemoryPostcard(savedId))
+                                viewModel.echoes.requestSend(context, savedId)
+                            }
+                        } else null,
+                    ) {
                         backdropCaptureState.dirty = true
                         backdropRecaptureToken += 1
                         onDone()
@@ -737,5 +827,21 @@ fun MainAppShell(
         }
 
         MochiToastHost(state = toastState)
+        pendingSend?.let { request ->
+            val extra = when {
+                request.reply != null -> "明信片标题、追问和你的回答（不含照片）"
+                request.refresh -> "当前签文和首张压缩照片（如有）"
+                else -> "本条手记附带的压缩照片（如有）"
+            }
+            LedgerConfirmDialog(
+                visible = true,
+                title = "发送给 ${request.config.provider.label}？",
+                body = "接收地址：${request.config.resolvedBaseUrl()}\n将发送这笔账单的时间、分类、备注、手记，以及$extra。取消不会发送任何内容。",
+                confirmLabel = "仅发送这一次",
+                destructive = false,
+                onDismiss = { viewModel.echoes.cancelSend(request) },
+                onConfirm = { viewModel.echoes.confirmSend(context, request) },
+            )
+        }
     }
 }

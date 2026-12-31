@@ -169,6 +169,8 @@ object LedgerCatalog {
         DefaultAccountSpec("default_credit", "信用卡", AccountType.CREDIT, "#D45B43"),
     )
 
+    val defaultAccountIds: Set<String> = defaultAccounts.mapTo(HashSet()) { it.id }
+
     val accounts: List<String> = defaultAccounts.map { it.name }
 
     fun iconNameForKey(key: String): String {
@@ -211,6 +213,38 @@ object LedgerCatalog {
     }
 }
 
+enum class AiQuoteKind(val label: String, val iconName: String) {
+    POEM("诗句", "feather"),
+    LYRIC("歌词", "music"),
+    ESSAY("书影", "bookmark"),
+    MEME("会心一笑", "smile");
+
+    companion object {
+        fun fromRaw(raw: String?): AiQuoteKind =
+            entries.firstOrNull { it.name == raw?.trim()?.uppercase() } ?: ESSAY
+    }
+}
+
+data class TransactionAiEcho(
+    val title: String = "",
+    val reply: String = "",
+    val quote: String = "",
+    val quoteSource: String = "",
+    val quoteKind: String = "",
+    val followUpQuestion: String = "",
+    val userFollowUpReply: String = "",
+    val followUpClosing: String = "",
+    val generatedAtMillis: Long = 0L,
+) {
+    val hasEcho: Boolean
+        get() = title.isNotBlank() || reply.isNotBlank() || quote.isNotBlank()
+
+    val hasPendingFollowUp: Boolean
+        get() = followUpQuestion.isNotBlank() && userFollowUpReply.isBlank()
+
+    fun resolvedQuoteKind(): AiQuoteKind = AiQuoteKind.fromRaw(quoteKind)
+}
+
 data class TransactionRecord(
     val id: String = "",
     val type: String = TransactionType.EXPENSE.name,
@@ -225,8 +259,14 @@ data class TransactionRecord(
     val updatedAtMillis: Long = 0L,
     val refundedCents: Long = 0L,
     val refunds: List<TransactionRefundRecord> = emptyList(),
+    val memoryNote: String = "",
+    val photoFileNames: List<String> = emptyList(),
+    val aiEcho: TransactionAiEcho = TransactionAiEcho(),
 ) {
     fun resolvedType(): TransactionType = TransactionType.fromRaw(type)
+
+    val hasMemory: Boolean
+        get() = memoryNote.isNotBlank() || photoFileNames.isNotEmpty()
 
     val netAmountCents: Long
         get() = if (resolvedType() == TransactionType.EXPENSE) {
@@ -753,6 +793,37 @@ object LedgerDateUtils {
 
     fun formatTime(millis: Long): String =
         TimeFormat.get()!!.format(Date(millis))
+
+    fun timeOfDayLabel(millis: Long): String {
+        val hour = Calendar.getInstance().apply { timeInMillis = millis }.get(Calendar.HOUR_OF_DAY)
+        return when (hour) {
+            in 0..4 -> "深夜"
+            in 5..8 -> "清晨"
+            in 9..11 -> "上午"
+            in 12..13 -> "中午"
+            in 14..17 -> "午后"
+            in 18..19 -> "傍晚"
+            else -> "夜晚"
+        }
+    }
+
+    fun timeOfDayIconName(millis: Long): String {
+        val hour = Calendar.getInstance().apply { timeInMillis = millis }.get(Calendar.HOUR_OF_DAY)
+        return when (hour) {
+            in 5..8 -> "sunrise"
+            in 9..17 -> "sun"
+            in 18..19 -> "sunset"
+            else -> "moon"
+        }
+    }
+
+    fun formatMemoryMoment(millis: Long): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        val year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH) + 1
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        return "${year}年${month}月${day}日 ${timeOfDayLabel(millis)}"
+    }
 
     fun daysElapsedInMonth(yearMonth: String): Int {
         val nowYm = currentYearMonth()

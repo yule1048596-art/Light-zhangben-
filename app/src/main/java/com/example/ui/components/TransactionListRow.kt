@@ -1,11 +1,18 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.LedgerCatalog
 import com.example.data.LedgerCategory
@@ -20,8 +27,12 @@ import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
+import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.theme.emphasized
+
+private val RowMemoryThumbShape = MochiRoundedRectangle(8.dp)
+private val RowMemoryBadgeShape = MochiRoundedRectangle(7.dp)
 
 @Composable
 fun TransactionListRow(
@@ -44,8 +55,12 @@ fun TransactionListRow(
         category.name
     }
     val subtitle = buildString {
-        if (record.note.isNotBlank()) {
-            append(record.note)
+        val storyPreview = if (record.note.isBlank() && record.memoryNote.isNotBlank()) {
+            record.memoryNote.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(22)
+        } else null
+        val leadingNote = record.note.ifBlank { storyPreview.orEmpty() }
+        if (leadingNote.isNotBlank()) {
+            append(leadingNote)
             append("，")
         }
         append(record.accountName)
@@ -95,27 +110,51 @@ fun TransactionListRow(
             subtitle = subtitle,
             leading = { MochiLucideIcon(category.iconName) },
             trailing = {
-                if (hasRefund) {
-                    Column(horizontalAlignment = Alignment.End) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (record.photoFileNames.isNotEmpty()) {
+                        MemoryPhotoThumbnail(
+                            fileName = record.photoFileNames.first(),
+                            maxDimPx = 120,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RowMemoryThumbShape),
+                        )
+                    } else if (record.memoryNote.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(RowMemoryBadgeShape)
+                                .background(cs.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MochiLucideIcon("book-open", tint = cs.primary, size = 13.dp)
+                        }
+                    }
+                    if (hasRefund) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = amountText,
+                                style = MochiTheme.textStyles.body.emphasized().tabular(),
+                                color = amountColor,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = record.refundSummaryBadge().orEmpty(),
+                                style = MochiTheme.textStyles.footnote,
+                                color = semantic.income,
+                                maxLines = 1,
+                            )
+                        }
+                    } else {
                         Text(
                             text = amountText,
                             style = MochiTheme.textStyles.body.emphasized().tabular(),
                             color = amountColor,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = record.refundSummaryBadge().orEmpty(),
-                            style = MochiTheme.textStyles.footnote,
-                            color = semantic.income,
-                            maxLines = 1,
                         )
                     }
-                } else {
-                    Text(
-                        text = amountText,
-                        style = MochiTheme.textStyles.body.emphasized().tabular(),
-                        color = amountColor,
-                    )
                 }
             },
             onClick = onClick,

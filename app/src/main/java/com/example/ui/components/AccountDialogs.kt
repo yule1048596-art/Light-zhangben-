@@ -1,8 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -13,23 +10,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AccountType
 import com.example.data.LedgerCatalog
 import com.example.data.LedgerFormatters
 import com.example.ui.AccountSummary
-import ui.feice.mochi.basic.MochiChip
-import ui.feice.mochi.basic.MochiChipGroup
+import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.MochiListTextFieldRow
 import ui.feice.mochi.basic.MochiSheetState
+import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.list.MochiListSectionHeader
 
 @Composable
 fun AccountEditorDialog(
     state: MochiSheetState,
     editingAccount: AccountSummary?,
+    allowDelete: Boolean = true,
     onDismiss: () -> Unit,
     onSave: (String?, String, AccountType, Long, String, () -> Unit) -> Unit,
     onDelete: ((String, () -> Unit) -> Unit)? = null,
@@ -47,8 +43,9 @@ fun AccountEditorDialog(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    val isDefaultBuiltIn = editingAccount?.docId?.startsWith("default_") == true
-    val canDelete = editingAccount != null && editingAccount.persisted && !isDefaultBuiltIn && onDelete != null
+    val canDelete = editingAccount != null && allowDelete && onDelete != null
+    val accountTypeLabels = remember { AccountType.entries.map { it.label }.toImmutableList() }
+    val selectedTypeIndex = AccountType.entries.indexOf(accountType).coerceAtLeast(0)
 
     LedgerFormSheet(
         state = state,
@@ -72,7 +69,10 @@ fun AccountEditorDialog(
             }
         },
     ) {
-        MochiListSection(header = "账户信息") {
+        MochiListSection(
+            header = "账户信息",
+            footer = if (editingAccount != null && !allowDelete) "至少保留一个账户用于记账" else null,
+        ) {
             MochiListTextFieldRow(
                 value = name,
                 onValueChange = { if (it.length <= 30) { name = it; errorMsg = null } },
@@ -93,14 +93,13 @@ fun AccountEditorDialog(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.testTag("account_balance_input"),
             )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MochiListSectionHeader(text = stringResource(R.string.accounts_type_label))
-            MochiChipGroup(wrap = true, contentPadding = PaddingValues(0.dp)) {
-                AccountType.entries.forEach { t ->
-                    MochiChip(label = t.label, selected = accountType == t, onClick = { accountType = t })
-                }
-            }
+            MochiListPickerRow(
+                title = stringResource(R.string.accounts_type_label),
+                options = accountTypeLabels,
+                selectedIndex = selectedTypeIndex,
+                onSelect = { idx -> accountType = AccountType.entries[idx] },
+                modifier = Modifier.testTag("account_type_picker"),
+            )
         }
     }
 

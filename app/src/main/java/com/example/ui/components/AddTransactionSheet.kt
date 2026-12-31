@@ -41,15 +41,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -64,11 +68,13 @@ import com.example.data.LedgerCategory
 import com.example.data.LedgerFormatters
 import com.example.data.TransactionRecord
 import com.example.data.TransactionType
+import com.example.data.local.MemoryPhotoStore
 import com.example.ui.AccountSummary
 import com.example.ui.theme.LocalLedgerColors
 import com.example.ui.theme.tabular
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiAlign
 import ui.feice.mochi.basic.MochiBarIconButton
@@ -121,12 +127,14 @@ fun AddTransactionSheet(
     defaultAccountName: String? = null,
     isSaving: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String?, TransactionType, Long, String, String, String, Long, String?, () -> Unit) -> Unit,
+    onSave: (String?, TransactionType, Long, String, String, String, Long, String?, String, List<String>, () -> Unit) -> Unit,
     onDelete: ((String, () -> Unit) -> Unit)? = null,
     onOpenRefund: (() -> Unit)? = null,
 ) {
     val cs = MochiTheme.colorScheme
     val semantic = LocalLedgerColors.current
+    val context = LocalContext.current
+    val photoScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val resolvedAccounts = remember(accountNames) { accountNames.ifEmpty { LedgerCatalog.accounts } }
@@ -176,6 +184,14 @@ fun AddTransactionSheet(
                 ?: resolvedAccounts.last()
         )
     }
+    LaunchedEffect(resolvedAccounts) {
+        if (selectedAccount !in resolvedAccounts) {
+            selectedAccount = defaultAccountName?.takeIf { it in resolvedAccounts } ?: resolvedAccounts.first()
+        }
+        if (selectedToAccount !in resolvedAccounts || selectedToAccount == selectedAccount) {
+            selectedToAccount = resolvedAccounts.firstOrNull { it != selectedAccount } ?: resolvedAccounts.last()
+        }
+    }
     var activeTransferSlot by remember(openSessionId) { mutableStateOf(TransferSlot.FROM) }
     val accountIconByName = remember(accountSummaries) {
         accountSummaries.associate { it.name to it.accountType.iconName }
@@ -184,7 +200,20 @@ fun AddTransactionSheet(
         accountSummaries.associate { it.name to it.currentBalanceCents }
     }
     var noteText by remember(openSessionId) { mutableStateOf(editingRecord?.note ?: "") }
+    var memoryNote by remember(openSessionId) { mutableStateOf(editingRecord?.memoryNote ?: "") }
+    var photoFileNames by remember(openSessionId) { mutableStateOf(editingRecord?.photoFileNames ?: emptyList()) }
+    val sessionImportedPhotos = remember(openSessionId) { mutableStateListOf<String>() }
+    var showMemoryComposer by remember(openSessionId) { mutableStateOf(false) }
     var occurredAtMillis by remember(openSessionId) { mutableLongStateOf(editingRecord?.occurredAtMillis ?: System.currentTimeMillis()) }
+
+    val handleDismiss: () -> Unit = {
+        val drafts = sessionImportedPhotos.toList()
+        sessionImportedPhotos.clear()
+        if (drafts.isNotEmpty()) {
+            photoScope.launch { MemoryPhotoStore.deletePhotos(context, drafts) }
+        }
+        onDismiss()
+    }
     var expression by remember(openSessionId) {
         mutableStateOf(
             if (editingRecord != null && editingRecord.amountCents > 0L) {
@@ -277,14 +306,14 @@ fun AddTransactionSheet(
                 )
             }
         },
-        onDismissRequest = onDismiss,
+        onDismissRequest = handleDismiss,
         progress = sheetProgress,
         reuseWarmSnapshot = reuseWarmSnapshot,
         warmSnapshotKey = listOf(openSessionId, customCategories, defaultAccountName, accountSummaries),
         onClosed = onClosed,
         navigationIcon = {
             MochiBarIconButton(
-                onClick = onDismiss,
+                onClick = handleDismiss,
                 modifier = Modifier.testTag("sheet_close_button"),
             ) {
                 MochiLucideIcon("x", optical = false, contentDescription = stringResource(R.string.action_close))
@@ -392,10 +421,11 @@ fun AddTransactionSheet(
                         }
                         errorMessage = null
                     },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(max = 292.dp).graphicsLayer { },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).graphicsLayer { },
                 )
             } else {
                 val categoryRows = remember(categories) { categories.chunked(4) }
+                val needsCategoryScroll = categoryRows.size > 2 || (categoryScrollState.maxValue in 1 until Int.MAX_VALUE)
                 MochiListCard(
                     animateHeight = false,
                     modifier = Modifier
@@ -407,7 +437,7 @@ fun AddTransactionSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(categoryScrollState)
+                            .verticalScroll(categoryScrollState, enabled = needsCategoryScroll)
                             .padding(horizontal = 10.dp, vertical = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -579,6 +609,58 @@ fun AddTransactionSheet(
                         },
                     )
                 }
+                val hasMemoryAttached = memoryNote.isNotBlank() || photoFileNames.isNotEmpty()
+                Row(
+                    modifier = Modifier
+                        .height(38.dp)
+                        .mochiPressDeform(scale = 0.94f, follow = 0.dp)
+                        .background(
+                            if (hasMemoryAttached) cs.primaryContainer else MochiDefaults.groupedContainer(),
+                            MochiCapsule,
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                showMemoryComposer = true
+                            },
+                        )
+                        .padding(horizontal = if (hasMemoryAttached) 8.dp else 11.dp)
+                        .testTag("sheet_memory_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (photoFileNames.isNotEmpty()) {
+                        MemoryPhotoThumbnail(
+                            fileName = photoFileNames.first(),
+                            maxDimPx = 96,
+                            modifier = Modifier.size(22.dp).clip(CircleShape),
+                        )
+                        Text(
+                            text = "${photoFileNames.size}",
+                            style = MochiTheme.textStyles.footnote.emphasized(),
+                            color = cs.primary,
+                            maxLines = 1,
+                        )
+                    } else if (memoryNote.isNotBlank()) {
+                        MochiLucideIcon("book-open", tint = cs.primary, size = 14.dp)
+                        Text(
+                            text = "手记",
+                            style = MochiTheme.textStyles.footnote.emphasized(),
+                            color = cs.primary,
+                            maxLines = 1,
+                        )
+                    } else {
+                        MochiLucideIcon(
+                            name = "image-plus",
+                            tint = cs.onSurfaceVariant,
+                            size = 15.dp,
+                            contentDescription = stringResource(R.string.memory_composer_title),
+                        )
+                    }
+                }
             }
             Spacer(modifier = Modifier.height(10.dp))
             val hasOperator = expression.contains("+") || expression.drop(1).contains("-")
@@ -623,7 +705,18 @@ fun AddTransactionSheet(
                                     selectedAccount,
                                     occurredAtMillis,
                                     if (selectedType == TransactionType.TRANSFER) selectedToAccount else null,
-                                ) { onDismiss() }
+                                    memoryNote.trim(),
+                                    photoFileNames,
+                                ) {
+                                    val obsolete = sessionImportedPhotos
+                                        .distinct()
+                                        .filter { it !in photoFileNames }
+                                    sessionImportedPhotos.clear()
+                                    if (obsolete.isNotEmpty()) {
+                                        photoScope.launch { MemoryPhotoStore.deletePhotos(context, obsolete) }
+                                    }
+                                    onDismiss()
+                                }
                             }
                         }
                     }
@@ -639,10 +732,30 @@ fun AddTransactionSheet(
         confirmLabel = stringResource(R.string.action_delete),
         onConfirm = {
             showDeleteConfirm = false
-            editingRecord?.let { rec -> onDelete?.invoke(rec.id) { onDismiss() } }
+            editingRecord?.let { rec -> onDelete?.invoke(rec.id) { handleDismiss() } }
         },
         onDismiss = { showDeleteConfirm = false },
     )
+
+    if (showMemoryComposer) {
+        val composerCategory = remember(selectedCategoryId, selectedType, customCategories) {
+            LedgerCatalog.findCategory(selectedCategoryId, selectedType, customCategories).name
+        }
+        val composerAmount = expression.takeIf { it.isNotBlank() }?.let { "¥$it" }.orEmpty()
+        MemoryComposerSheet(
+            occurredAtMillis = occurredAtMillis,
+            categoryName = if (selectedType == TransactionType.TRANSFER) "转账" else composerCategory,
+            amountLabel = composerAmount,
+            initialNote = memoryNote,
+            initialPhotos = photoFileNames,
+            onDraftPhotoImported = { sessionImportedPhotos.add(it) },
+            onConfirm = { updatedNote, updatedPhotos ->
+                memoryNote = updatedNote
+                photoFileNames = updatedPhotos
+            },
+            onDismiss = { showMemoryComposer = false },
+        )
+    }
 }
 
 @Composable
@@ -871,8 +984,8 @@ private fun TransferAccountCard(
 
     MochiListCard(animateHeight = false, modifier = modifier) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

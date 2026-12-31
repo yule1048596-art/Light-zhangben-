@@ -32,6 +32,9 @@ class LedgerExtendedRepository(
     fun observeAccounts(): Flow<List<AccountRecord>> =
         dao.observeAccounts().map { list -> list.map { it.toRecord() } }
 
+    suspend fun getAllAccountsOnce(): List<AccountRecord> =
+        dao.getAllAccountsOnce().map { it.toRecord() }
+
     fun observeRecurringRules(): Flow<List<RecurringRuleRecord>> =
         dao.observeRecurringRules().map { list -> list.map { it.toRecord() } }
 
@@ -120,6 +123,7 @@ class LedgerExtendedRepository(
         accountType: AccountType,
         initialBalanceCents: Long,
         colorHex: String,
+        hiddenDefaultAccountIds: Set<String> = emptySet(),
     ): Result<Unit> = runLocalWrite {
         val sanitizedName = name.trim().take(30)
         val sanitizedColor = if (COLOR_HEX_REGEX.matches(colorHex)) colorHex else "#145A4A"
@@ -135,7 +139,7 @@ class LedgerExtendedRepository(
         val occupiedNames = buildSet {
             allPersisted.filter { it.id != targetId }.forEach { add(it.name) }
             LedgerCatalog.defaultAccounts
-                .filter { it.id != targetId && it.id !in persistedIds }
+                .filter { it.id != targetId && it.id !in persistedIds && it.id !in hiddenDefaultAccountIds }
                 .forEach { add(it.name) }
         }
         require(sanitizedName !in occupiedNames) { "已存在同名账户，请更换名称" }
@@ -161,6 +165,7 @@ class LedgerExtendedRepository(
         accountType: AccountType,
         targetCurrentBalanceCents: Long,
         colorHex: String,
+        hiddenDefaultAccountIds: Set<String> = emptySet(),
     ): Result<Unit> = runLocalWrite {
         val sanitizedName = name.trim().take(30)
         require(sanitizedName.isNotEmpty()) { "请输入账户名称" }
@@ -181,6 +186,7 @@ class LedgerExtendedRepository(
             accountType = accountType,
             initialBalanceCents = computedInitial,
             colorHex = colorHex,
+            hiddenDefaultAccountIds = hiddenDefaultAccountIds,
         ).getOrThrow()
     }
 

@@ -12,11 +12,31 @@ interface LedgerDao {
     @Query("SELECT * FROM transactions ORDER BY occurredAtMillis DESC, createdAtMillis DESC")
     fun observeTransactions(): Flow<List<TransactionEntity>>
 
+    @Query("SELECT photoPaths FROM transactions WHERE photoPaths != ''")
+    suspend fun getPhotoReferences(): List<String>
+
     @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
     suspend fun getTransactionById(id: String): TransactionEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTransaction(entity: TransactionEntity)
+
+    @Query(
+        "UPDATE transactions SET aiTitle = :aiTitle, aiReply = :aiReply, aiQuote = :aiQuote, aiQuoteSource = :aiQuoteSource, aiQuoteKind = :aiQuoteKind, aiFollowUpQuestion = :aiFollowUpQuestion, userFollowUpReply = :userFollowUpReply, aiFollowUpClosing = :aiFollowUpClosing, aiGeneratedAtMillis = :aiGeneratedAtMillis, updatedAtMillis = :updatedAtMillis WHERE id = :id",
+    )
+    suspend fun updateTransactionAiEcho(
+        id: String,
+        aiTitle: String,
+        aiReply: String,
+        aiQuote: String,
+        aiQuoteSource: String,
+        aiQuoteKind: String,
+        aiFollowUpQuestion: String,
+        userFollowUpReply: String,
+        aiFollowUpClosing: String,
+        aiGeneratedAtMillis: Long,
+        updatedAtMillis: Long,
+    )
 
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun deleteTransaction(id: String)

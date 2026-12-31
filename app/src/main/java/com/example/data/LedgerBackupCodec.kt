@@ -4,6 +4,7 @@ import com.example.data.local.AccountEntity
 import com.example.data.local.CategoryBudgetEntity
 import com.example.data.local.CustomCategoryEntity
 import com.example.data.local.LocalUserProfile
+import com.example.data.local.MemoryPhotoPaths
 import com.example.data.local.MonthlyBudgetEntity
 import com.example.data.local.RecurringRuleEntity
 import com.example.data.local.TransactionEntity
@@ -26,6 +27,7 @@ data class LedgerBackupSnapshot(
     val accounts: List<AccountEntity> = emptyList(),
     val recurringRules: List<RecurringRuleEntity> = emptyList(),
     val transactionRefunds: List<TransactionRefundEntity> = emptyList(),
+    val hiddenDefaultAccountIds: List<String> = emptyList(),
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
@@ -38,11 +40,14 @@ enum class BackupRestoreMode(val label: String) {
     REPLACE("覆盖恢复"),
 }
 
-data class JsonBackupPreview(
+data class LedgerBackupPreview(
     val fileName: String,
     val snapshot: LedgerBackupSnapshot,
     val newTransactionCount: Int,
     val duplicateTransactionCount: Int,
+    internal val archive: java.io.File? = null,
+    val missingPhotos: Int = 0,
+    val photoCount: Int = snapshot.transactions.photoNames().size,
 )
 
 data class BackupRestoreReport(
@@ -80,6 +85,7 @@ object LedgerBackupCodec {
         root.put("accounts", JSONArray().apply { snapshot.accounts.forEach { put(it.toJson()) } })
         root.put("recurringRules", JSONArray().apply { snapshot.recurringRules.forEach { put(it.toJson()) } })
         root.put("transactionRefunds", JSONArray().apply { snapshot.transactionRefunds.forEach { put(it.toJson()) } })
+        root.put("hiddenDefaultAccountIds", JSONArray().apply { snapshot.hiddenDefaultAccountIds.forEach { put(it) } })
         return root.toString(2)
     }
 
@@ -97,6 +103,7 @@ object LedgerBackupCodec {
         require(app == LedgerBackupSnapshot.APP_SIGNATURE || (hasSchema && hasTx)) {
             "不是有效的轻账本 JSON 备份文件"
         }
+        require(root.optJSONArray("transactions") != null) { "账单列表缺失或格式不正确" }
         val schemaVersion = root.optInt("schemaVersion", LedgerBackupSnapshot.CURRENT_SCHEMA_VERSION)
         require(schemaVersion in 1..LedgerBackupSnapshot.CURRENT_SCHEMA_VERSION) {
             "备份版本过高（v$schemaVersion），请更新轻账本后再恢复"
@@ -105,6 +112,17 @@ object LedgerBackupCodec {
         val profileObj = root.optJSONObject("profile")
         val rawCustomCats = root.optJSONArray("customCategories").mapObjects { parseCustomCategory(it, now) }
         val customCategories = rawCustomCats.filter { it.id !in LedgerCatalog.reservedCategoryIds }
+        val hiddenDefaultsArray = root.optJSONArray("hiddenDefaultAccountIds")
+        val hiddenDefaultAccountIds = if (hiddenDefaultsArray == null) {
+            emptyList()
+        } else {
+            buildList {
+                for (i in 0 until hiddenDefaultsArray.length()) {
+                    val id = hiddenDefaultsArray.optString(i).trim()
+                    if (id in LedgerCatalog.defaultAccountIds) add(id)
+                }
+            }.distinct()
+        }
         return LedgerBackupSnapshot(
             schemaVersion = schemaVersion,
             exportedAtMillis = root.optLong("exportedAtMillis", now),
@@ -121,6 +139,7 @@ object LedgerBackupCodec {
             accounts = root.optJSONArray("accounts").mapObjects { parseAccount(it, now) },
             recurringRules = root.optJSONArray("recurringRules").mapObjects { parseRecurringRule(it, now) },
             transactionRefunds = root.optJSONArray("transactionRefunds").mapObjects { parseTransactionRefund(it, now) },
+            hiddenDefaultAccountIds = hiddenDefaultAccountIds,
         )
     }
 
@@ -184,6 +203,17 @@ object LedgerBackupCodec {
         put("yearMonth", yearMonth)
         put("createdAtMillis", createdAtMillis)
         put("updatedAtMillis", updatedAtMillis)
+        put("memoryNote", memoryNote)
+        put("photoPaths", photoPaths)
+        put("aiTitle", aiTitle)
+        put("aiReply", aiReply)
+        put("aiQuote", aiQuote)
+        put("aiQuoteSource", aiQuoteSource)
+        put("aiQuoteKind", aiQuoteKind)
+        put("aiFollowUpQuestion", aiFollowUpQuestion)
+        put("userFollowUpReply", userFollowUpReply)
+        put("aiFollowUpClosing", aiFollowUpClosing)
+        put("aiGeneratedAtMillis", aiGeneratedAtMillis)
     }
 
     private fun MonthlyBudgetEntity.toJson() = JSONObject().apply {
@@ -285,6 +315,17 @@ object LedgerBackupCodec {
             yearMonth = yearMonth,
             createdAtMillis = obj.optLong("createdAtMillis", occurredAt),
             updatedAtMillis = obj.optLong("updatedAtMillis", now),
+            memoryNote = obj.optString("memoryNote").trim().take(1000),
+            photoPaths = MemoryPhotoPaths.encode(MemoryPhotoPaths.decode(obj.optString("photoPaths"))),
+            aiTitle = obj.optString("aiTitle").trim().take(24),
+            aiReply = obj.optString("aiReply").trim().take(260),
+            aiQuote = obj.optString("aiQuote").trim().take(180),
+            aiQuoteSource = obj.optString("aiQuoteSource").trim().take(64),
+            aiQuoteKind = obj.optString("aiQuoteKind").trim().take(16),
+            aiFollowUpQuestion = obj.optString("aiFollowUpQuestion").trim().take(80),
+            userFollowUpReply = obj.optString("userFollowUpReply").trim().take(300),
+            aiFollowUpClosing = obj.optString("aiFollowUpClosing").trim().take(200),
+            aiGeneratedAtMillis = obj.optLong("aiGeneratedAtMillis", 0L).coerceAtLeast(0L),
         )
     }
 

@@ -28,7 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.BackupRestoreMode
 import com.example.data.BillImportPreview
-import com.example.data.JsonBackupPreview
+import com.example.data.LedgerBackupPreview
 import com.example.data.LedgerCatalog
 import com.example.data.LedgerCategory
 import com.example.data.LedgerDateUtils
@@ -64,7 +64,7 @@ import java.util.Date
 import java.util.Locale
 
 private const val RouteHub = "transfer.hub"
-private const val RouteJsonPreview = "transfer.json_preview"
+private const val RouteBackupPreview = "transfer.json_preview"
 private const val RouteBillPreview = "transfer.bill_preview"
 
 @Composable
@@ -75,10 +75,10 @@ fun DataTransferSheet(
     customCategories: List<LedgerCategory>,
     accountNames: List<String>,
     onDismiss: () -> Unit,
-    onExportJson: (ContentResolver, Uri) -> Unit,
+    onExportBackup: (ContentResolver, Uri) -> Unit,
     onExportCsv: (ContentResolver, Uri) -> Unit,
-    onInspectJsonBackup: (ContentResolver, Uri, String, () -> Unit) -> Unit,
-    onConfirmRestoreJson: (BackupRestoreMode, () -> Unit) -> Unit,
+    onInspectBackup: (ContentResolver, Uri, String, () -> Unit) -> Unit,
+    onConfirmRestoreBackup: (BackupRestoreMode, () -> Unit) -> Unit,
     onInspectBillCsv: (ContentResolver, Uri, String, () -> Unit) -> Unit,
     onConfirmImportBillCsv: (String, () -> Unit) -> Unit,
     onClearPending: () -> Unit,
@@ -86,20 +86,20 @@ fun DataTransferSheet(
     val context = LocalContext.current
     val sheetNav = rememberMochiNavigator(RouteHub)
 
-    val exportJsonLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri -> if (uri != null) onExportJson(context.contentResolver, uri) }
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri -> if (uri != null) onExportBackup(context.contentResolver, uri) }
 
     val exportCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv"),
     ) { uri -> if (uri != null) onExportCsv(context.contentResolver, uri) }
 
-    val openJsonLauncher = rememberLauncherForActivityResult(
+    val openBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            val name = queryFileName(context.contentResolver, uri) ?: "backup.json"
-            onInspectJsonBackup(context.contentResolver, uri, name) { sheetNav.push(RouteJsonPreview) }
+            val name = queryFileName(context.contentResolver, uri) ?: "轻账本备份"
+            onInspectBackup(context.contentResolver, uri, name) { sheetNav.push(RouteBackupPreview) }
         }
     }
 
@@ -114,7 +114,7 @@ fun DataTransferSheet(
 
     // Clean up pending preview only after returning to Hub (handles both back button and system predictive back cleanly).
     LaunchedEffect(sheetNav.current) {
-        if (sheetNav.current == RouteHub && (transferState.pendingJsonBackup != null || transferState.pendingBillImport != null)) {
+        if (sheetNav.current == RouteHub && (transferState.pendingBackup != null || transferState.pendingBillImport != null)) {
             delay(320)
             if (sheetNav.current == RouteHub) onClearPending()
         }
@@ -131,11 +131,11 @@ fun DataTransferSheet(
                     totalRecordCount = totalRecordCount,
                     isBusy = transferState.isBusy,
                     onClose = { state.hide() },
-                    onExportJson = {
+                    onExportBackup = {
                         val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-                        exportJsonLauncher.launch("qingledger_backup_$stamp.json")
+                        exportBackupLauncher.launch("qingledger_backup_$stamp.zip")
                     },
-                    onImportJson = { openJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    onImportBackup = { openBackupLauncher.launch(arrayOf("application/zip", "application/json", "text/plain", "*/*")) },
                     onExportCsv = {
                         val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
                         exportCsvLauncher.launch("qingledger_bills_$stamp.csv")
@@ -144,14 +144,14 @@ fun DataTransferSheet(
                         openCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"))
                     },
                 )
-                RouteJsonPreview -> {
-                    val preview = transferState.pendingJsonBackup
+                RouteBackupPreview -> {
+                    val preview = transferState.pendingBackup
                     if (preview != null) {
-                        JsonBackupPreviewRoute(
+                        LedgerBackupPreviewRoute(
                             preview = preview,
                             isBusy = transferState.isBusy,
                             onBack = { sheetNav.pop() },
-                            onConfirm = { mode -> onConfirmRestoreJson(mode) { sheetNav.pop() } },
+                            onConfirm = { mode -> onConfirmRestoreBackup(mode) { sheetNav.pop() } },
                         )
                     } else {
                         MochiSheetScaffold(
@@ -186,8 +186,8 @@ private fun DataTransferHubRoute(
     totalRecordCount: Int,
     isBusy: Boolean,
     onClose: () -> Unit,
-    onExportJson: () -> Unit,
-    onImportJson: () -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
     onExportCsv: () -> Unit,
     onImportBillCsv: () -> Unit,
 ) {
@@ -209,21 +209,21 @@ private fun DataTransferHubRoute(
             footer = "当前本机共有 $totalRecordCount 笔账单。备份文件仅保存至你选择的目录，不经由任何服务器。",
         ) {
             MochiListRow(
-                title = "导出完整备份（JSON）",
-                subtitle = "账单、账户、预算、分类与周期规则全量导出",
+                title = "导出完整备份（ZIP）",
+                subtitle = "包含账本、手记和照片，未加密，请妥善保管",
                 leading = { MochiLucideIcon("database-backup", tint = cs.primary, size = 20.dp) },
                 chevron = true,
                 enabled = !isBusy,
-                onClick = onExportJson,
+                onClick = onExportBackup,
                 modifier = Modifier.testTag("transfer_export_json"),
             )
             MochiListRow(
-                title = "从 JSON 备份恢复",
-                subtitle = "支持合并导入去重或覆盖还原",
+                title = "从 ZIP 或旧版 JSON 恢复",
+                subtitle = "支持合并或覆盖，旧版 JSON 不含照片文件",
                 leading = { MochiLucideIcon("hard-drive-upload", tint = cs.primary, size = 20.dp) },
                 chevron = true,
                 enabled = !isBusy,
-                onClick = onImportJson,
+                onClick = onImportBackup,
                 modifier = Modifier.testTag("transfer_import_json"),
             )
             MochiListRow(
@@ -254,8 +254,8 @@ private fun DataTransferHubRoute(
 }
 
 @Composable
-private fun JsonBackupPreviewRoute(
-    preview: JsonBackupPreview,
+private fun LedgerBackupPreviewRoute(
+    preview: LedgerBackupPreview,
     isBusy: Boolean,
     onBack: () -> Unit,
     onConfirm: (BackupRestoreMode) -> Unit,
@@ -302,7 +302,7 @@ private fun JsonBackupPreviewRoute(
             text = if (selectedMode == BackupRestoreMode.MERGE) {
                 "合并导入会保留本机已有账单、预算与账户，仅补充新增记录并自动跳过重复项。"
             } else {
-                "覆盖恢复会先清空本机账单、账户、预算、分类与周期规则，再按该备份文件完整还原。"
+                "覆盖恢复会替换本机账本，同时清理不再被引用的旧照片。"
             },
             style = MochiTheme.textStyles.footnote,
             color = if (selectedMode == BackupRestoreMode.REPLACE) cs.error else cs.onSurfaceVariant,
@@ -310,6 +310,13 @@ private fun JsonBackupPreviewRoute(
         )
         MochiListSection(header = "备份内容（${preview.fileName}）") {
             MochiListRow(title = "备份时间", value = exportedText)
+            MochiListRow(
+                title = "记忆照片",
+                value = if (preview.archive != null) "${preview.photoCount} 张" else "旧版 JSON，仅引用本机照片",
+            )
+            if (preview.missingPhotos > 0) {
+                Text("有 ${preview.missingPhotos} 张照片在本机找不到，恢复时将移除这些失效引用。", color = cs.error)
+            }
             MochiListRow(
                 title = "账单记录",
                 value = if (selectedMode == BackupRestoreMode.MERGE) {
@@ -329,7 +336,7 @@ private fun JsonBackupPreviewRoute(
     LedgerConfirmDialog(
         visible = showReplaceConfirm,
         title = "确认覆盖本机全部数据？",
-        body = "本机现有账单、预算、账户与自定义分类将被清空，并替换为「${preview.fileName}」中的 ${snap.transactions.size} 笔记录。",
+        body = "本机现有账单、预算、账户、分类及不再引用的照片将被清空，并替换为「${preview.fileName}」中的 ${snap.transactions.size} 笔记录。",
         confirmLabel = "覆盖恢复",
         destructive = true,
         iconName = "triangle-exclamation-point",

@@ -1,6 +1,6 @@
 {
   "name": "轻账本",
-  "description": "简洁优雅的个人收支记账与预算管理应用，支持分类统计、趋势图表与云端同步。",
+  "description": "本地离线记账与预算管理应用，支持多账户、分类统计、消费记忆、照片 ZIP 备份与账单导入，可选配多服务商 AI 时光回响。",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

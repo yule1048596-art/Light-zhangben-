@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.LedgerFormatters
+import com.example.data.local.AiEchoConfig
 import com.example.data.local.LocalUserProfile
 import com.example.data.local.ThemeMode
 import com.example.ui.LedgerDashboardState
@@ -56,6 +57,7 @@ import ui.feice.mochi.theme.prominent
 @Composable
 fun ProfileScreen(
     userProfile: LocalUserProfile,
+    aiEchoConfig: AiEchoConfig,
     state: LedgerDashboardState,
     onOpenEditProfile: () -> Unit,
     onUpdateThemeMode: (ThemeMode) -> Unit,
@@ -66,6 +68,8 @@ fun ProfileScreen(
     onOpenCategoryBudgetDialog: () -> Unit,
     onOpenDataTransfer: () -> Unit,
     onOpenWidgetGallery: () -> Unit,
+    onOpenMemoryGallery: () -> Unit,
+    onOpenAiEchoSettings: () -> Unit,
     onClearAllData: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -123,6 +127,24 @@ fun ProfileScreen(
                 MochiListRow(title = stringResource(R.string.profile_active_days), value = "${state.totalActiveDays} 天")
                 MochiListRow(title = stringResource(R.string.profile_total_expense), value = LedgerFormatters.formatYuan(state.lifetimeExpenseCents))
                 MochiListRow(title = stringResource(R.string.profile_total_income), value = LedgerFormatters.formatYuan(state.lifetimeIncomeCents))
+                MochiListRow(
+                    title = stringResource(R.string.memory_gallery_title),
+                    value = if (state.allMemories.isNotEmpty()) "${state.allMemories.size} 段" else "去留存",
+                    chevron = true,
+                    onClick = onOpenMemoryGallery,
+                    modifier = Modifier.testTag("profile_memories_row"),
+                )
+                MochiListRow(
+                    title = stringResource(R.string.ai_echo_settings_title),
+                    value = when {
+                        aiEchoConfig.isConfigured -> aiEchoConfig.provider.label
+                        !aiEchoConfig.enabled && aiEchoConfig.apiKey.isNotBlank() -> "已暂停"
+                        else -> "去配置"
+                    },
+                    chevron = true,
+                    onClick = onOpenAiEchoSettings,
+                    modifier = Modifier.testTag("profile_ai_echo_row"),
+                )
             }
         }
         item(key = "appearance") {
@@ -185,7 +207,7 @@ fun ProfileScreen(
                 )
                 MochiListRow(
                     title = "备份、导出与账单导入",
-                    value = "JSON / CSV",
+                    value = "ZIP / JSON / CSV",
                     chevron = true,
                     onClick = onOpenDataTransfer,
                     modifier = Modifier.testTag("profile_data_transfer_row"),

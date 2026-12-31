@@ -48,6 +48,36 @@ class LocalLedgerRepositoryTest {
         override suspend fun upsertTransaction(entity: TransactionEntity) {
             txFlow.value = txFlow.value + (entity.id to entity)
         }
+        override suspend fun updateTransactionAiEcho(
+            id: String,
+            aiTitle: String,
+            aiReply: String,
+            aiQuote: String,
+            aiQuoteSource: String,
+            aiQuoteKind: String,
+            aiFollowUpQuestion: String,
+            userFollowUpReply: String,
+            aiFollowUpClosing: String,
+            aiGeneratedAtMillis: Long,
+            updatedAtMillis: Long,
+        ) {
+            txFlow.value[id]?.let { existing ->
+                txFlow.value = txFlow.value + (
+                    id to existing.copy(
+                        aiTitle = aiTitle,
+                        aiReply = aiReply,
+                        aiQuote = aiQuote,
+                        aiQuoteSource = aiQuoteSource,
+                        aiQuoteKind = aiQuoteKind,
+                        aiFollowUpQuestion = aiFollowUpQuestion,
+                        userFollowUpReply = userFollowUpReply,
+                        aiFollowUpClosing = aiFollowUpClosing,
+                        aiGeneratedAtMillis = aiGeneratedAtMillis,
+                        updatedAtMillis = updatedAtMillis,
+                    )
+                    )
+            }
+        }
         override suspend fun deleteTransaction(id: String) { txFlow.value = txFlow.value - id }
 
         override fun observeTransactionRefunds(): Flow<List<TransactionRefundEntity>> =
@@ -128,6 +158,7 @@ class LocalLedgerRepositoryTest {
         override suspend fun deleteAllAccounts() { accountFlow.value = emptyMap() }
         override suspend fun deleteAllRecurringRules() { ruleFlow.value = emptyMap() }
 
+        override suspend fun getPhotoReferences() = txFlow.value.values.map { it.photoPaths }
         override suspend fun getAllTransactionsOnce() = txFlow.value.values.toList()
         override suspend fun getAllMonthlyBudgetsOnce() = budgetFlow.value.values.toList()
         override suspend fun getAllCategoryBudgetsOnce() = catBudgetFlow.value.values.toList()
@@ -406,5 +437,110 @@ class LocalLedgerRepositoryTest {
         assertEquals("全额退款", expense.copy(refundedCents = 30000L, refunds = listOf(r1.copy(amountCents = 30000L))).refundSummaryBadge())
         assertEquals("已报销 ¥50.00", expense.copy(refundedCents = 5000L, refunds = listOf(r1.copy(kind = com.example.data.RefundKind.REIMBURSEMENT.name))).refundSummaryBadge())
         assertEquals("AA ¥100.00", expense.copy(refundedCents = 10000L, refunds = listOf(r2)).refundSummaryBadge())
+    }
+
+    @Test
+    fun `memory paths sanitize, deduplicate and cap at three photos`() {
+        val raw = "mem_1.jpg\n../evil.jpg\nfolder/a.jpg\nmem_1.jpg\nmem_2.jpg\nmem_3.jpg\nmem_4.jpg"
+        val decoded = com.example.data.local.MemoryPhotoPaths.decode(raw)
+        assertEquals(listOf("mem_1.jpg", "mem_2.jpg", "mem_3.jpg"), decoded)
+        assertEquals("mem_1.jpg\nmem_2.jpg\nmem_3.jpg", com.example.data.local.MemoryPhotoPaths.encode(decoded + "bad..name.jpg"))
+        assertTrue(com.example.data.local.MemoryPhotoPaths.decode("   ").isEmpty())
+    }
+
+    @Test
+    fun `formatMemoryMoment covers all day segments without middle dots`() {
+        val cases = listOf(
+            2 to "深夜",
+            6 to "清晨",
+            10 to "上午",
+            12 to "中午",
+            15 to "午后",
+            18 to "傍晚",
+            22 to "夜晚",
+        )
+        val cal = java.util.Calendar.getInstance()
+        cases.forEach { (hour, expected) ->
+            cal.clear()
+            cal.set(2026, java.util.Calendar.MAY, 17, hour, 24, 0)
+            val label = LedgerDateUtils.formatMemoryMoment(cal.timeInMillis)
+            assertEquals("2026年5月17日 $expected", label)
+            assertFalse(label.contains('·'))
+        }
+    }
+
+    @Test
+    fun `repository persists updates truncates and restores memory notes and photos`() = runTest {
+        val dao = FakeLedgerDao()
+        val repo = LedgerRepository(dao)
+        val now = 1_766_700_000_000L
+        val longStory = "光".repeat(1200)
+        val photos = listOf("mem_a.jpg", "mem_b.jpg", "../bad.jpg", "mem_c.jpg", "mem_d.jpg")
+
+        assertTrue(
+            repo.addTransaction(
+                type = TransactionType.EXPENSE,
+                amountCents = 12800L,
+                categoryId = "food",
+                note = "朋友聚餐",
+                accountName = "微信支付",
+                occurredAtMillis = now,
+                memoryNote = longStory,
+                photoFileNames = photos,
+            ).isSuccess,
+        )
+        val saved = repo.observeTransactions().first().single()
+        assertTrue(saved.hasMemory)
+        assertEquals(1000, saved.memoryNote.length)
+        assertEquals(listOf("mem_a.jpg", "mem_b.jpg", "mem_c.jpg"), saved.photoFileNames)
+
+        // Short remark alone does not qualify as a memory
+        assertTrue(repo.addTransaction(TransactionType.EXPENSE, 500L, "food", "矿泉水", "支付宝", now).isSuccess)
+        val plain = repo.observeTransactions().first().first { it.note == "矿泉水" }
+        assertFalse(plain.hasMemory)
+
+        // Delete & restore preserves memory fields
+        repo.deleteTransaction(saved.id).getOrThrow()
+        assertTrue(repo.restoreTransaction(saved).getOrThrow())
+        val restored = repo.observeTransactions().first().first { it.id == saved.id }
+        assertEquals(saved.memoryNote, restored.memoryNote)
+        assertEquals(saved.photoFileNames, restored.photoFileNames)
+    }
+
+    @Test
+    fun `repository saves updates and restores AI postcard echo fields`() = runTest {
+        val dao = FakeLedgerDao()
+        val repo = LedgerRepository(dao)
+        val now = 1_766_700_000_000L
+        val txId = repo.addTransactionReturningId(
+            type = TransactionType.EXPENSE,
+            amountCents = 4800L,
+            categoryId = "food",
+            note = "下午茶",
+            accountName = "微信支付",
+            occurredAtMillis = now,
+            memoryNote = "雨天窗边焦糖吐司太香了",
+        ).getOrThrow()
+        val echo = com.example.data.TransactionAiEcho(
+            title = "雨天窗边的焦糖吐司",
+            reply = "外脆内软的吐司配着窗外小雨，这一刻太惬意了。",
+            quote = "且将新火试新茶，诗酒趁年华。",
+            quoteSource = "苏轼《望江南》",
+            quoteKind = "POEM",
+            followUpQuestion = "这家店是在公司附近吗？",
+            userFollowUpReply = "就在巷子拐角！",
+            followUpClosing = "宝藏小店收进口袋啦。",
+            generatedAtMillis = now + 1000L,
+        )
+        repo.saveTransactionAiEcho(txId, echo).getOrThrow()
+        val updated = repo.observeTransactions().first().single()
+        assertTrue(updated.aiEcho.hasEcho)
+        assertFalse(updated.aiEcho.hasPendingFollowUp)
+        assertEquals("雨天窗边的焦糖吐司", updated.aiEcho.title)
+        assertEquals(com.example.data.AiQuoteKind.POEM, updated.aiEcho.resolvedQuoteKind())
+
+        // Editing bill while keeping memory preserves AI echo
+        repo.updateTransaction(txId, TransactionType.EXPENSE, 5000L, "food", "下午茶", "微信支付", now, memoryNote = "雨天窗边焦糖吐司太香了").getOrThrow()
+        assertEquals("雨天窗边的焦糖吐司", repo.observeTransactions().first().single().aiEcho.title)
     }
 }

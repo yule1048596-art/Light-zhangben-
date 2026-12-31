@@ -1,5 +1,25 @@
 package com.example
 
+import android.content.Context
+import android.net.Uri
+import com.example.data.local.MemoryPhotoStore
+import com.example.data.AiMemoryEchoService
+import com.example.data.local.AiEchoConfig
+import com.example.data.local.AiEchoConfigStore
+import com.example.ui.AiEchoController
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
+import com.example.data.LedgerArchive
+import com.example.data.LedgerPhotos
+import com.example.data.LedgerRepository
+import java.io.ByteArrayOutputStream
+import java.io.File
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AccountType
@@ -42,7 +62,7 @@ import org.robolectric.annotation.Config
 import java.nio.charset.Charset
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], application = android.app.Application::class)
 class DataTransferTest {
 
     private class InMemoryProfileStore : UserProfileStore {
@@ -56,6 +76,9 @@ class DataTransferTest {
         }
         override suspend fun updateThemeMode(mode: ThemeMode) { flow.value = flow.value.copy(themeMode = mode) }
         override suspend fun updatePureBlackDark(enabled: Boolean) { flow.value = flow.value.copy(pureBlackDark = enabled) }
+        override suspend fun updateHiddenDefaultAccountIds(ids: Set<String>) {
+            flow.value = flow.value.copy(hiddenDefaultAccountIds = ids)
+        }
         override suspend fun resetPreferences() { flow.value = LocalUserProfile() }
     }
 
@@ -374,7 +397,7 @@ class DataTransferTest {
         helper.writableDatabase.close()
 
         val upgraded = Room.databaseBuilder(context, LedgerDatabase::class.java, dbName)
-            .addMigrations(LedgerDatabase.MIGRATION_1_2, LedgerDatabase.MIGRATION_2_3)
+            .addMigrations(LedgerDatabase.MIGRATION_1_2, LedgerDatabase.MIGRATION_2_3, LedgerDatabase.MIGRATION_3_4, LedgerDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
         try {
@@ -516,5 +539,500 @@ class DataTransferTest {
         } finally {
             kotlinx.coroutines.Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun `json backup preserves memory fields and stays backward compatible with legacy backups`() {
+        val now = 1_766_700_000_000L
+        val tx = TransactionEntity(
+            id = "tx_mem",
+            type = "EXPENSE",
+            amountCents = 25600L,
+            categoryId = "food",
+            note = "老友聚餐",
+            accountName = "微信支付",
+            toAccountName = null,
+            occurredAtMillis = now,
+            yearMonth = "2025-12",
+            createdAtMillis = now,
+            updatedAtMillis = now,
+            memoryNote = "那个下午下了小雨，窗边热茶很好喝。",
+            photoPaths = "mem_1.jpg\nmem_2.jpg",
+            aiTitle = "雨天窗边的热茶",
+            aiReply = "好喜欢这种慢下来的午后。",
+            aiQuote = "一壶好茶慰风尘。",
+            aiQuoteSource = "",
+            aiQuoteKind = "ESSAY",
+            aiFollowUpQuestion = "和谁一起去的呀？",
+            userFollowUpReply = "一个人发呆",
+            aiFollowUpClosing = "独处也是充电。",
+            aiGeneratedAtMillis = now + 500L,
+        )
+        val json = com.example.data.LedgerBackupCodec.encodeJson(
+            com.example.data.LedgerBackupSnapshot(transactions = listOf(tx)),
+        )
+        val decoded = com.example.data.LedgerBackupCodec.decodeJson(json.toByteArray(Charsets.UTF_8))
+        val restored = decoded.transactions.single()
+        assertEquals(tx.memoryNote, restored.memoryNote)
+        assertEquals(tx.photoPaths, restored.photoPaths)
+        assertEquals(tx.aiTitle, restored.aiTitle)
+        assertEquals(tx.aiReply, restored.aiReply)
+        assertEquals(tx.aiQuote, restored.aiQuote)
+        assertEquals(tx.userFollowUpReply, restored.userFollowUpReply)
+        assertEquals(tx.aiFollowUpClosing, restored.aiFollowUpClosing)
+        assertEquals(tx.aiGeneratedAtMillis, restored.aiGeneratedAtMillis)
+        assertTrue(!json.contains("apiKey"))
+
+        // Legacy backup without memoryNote / photoPaths restores cleanly
+        val legacyJson = """
+            {
+              "app": "QingLedger",
+              "schemaVersion": 1,
+              "transactions": [
+                {
+                  "id": "tx_old",
+                  "type": "EXPENSE",
+                  "amountCents": 1200,
+                  "categoryId": "food",
+                  "note": "午餐",
+                  "accountName": "支付宝",
+                  "toAccountName": null,
+                  "occurredAtMillis": $now,
+                  "yearMonth": "2025-12",
+                  "createdAtMillis": $now,
+                  "updatedAtMillis": $now
+                }
+              ]
+            }
+        """.trimIndent()
+        val legacyDecoded = com.example.data.LedgerBackupCodec.decodeJson(legacyJson.toByteArray(Charsets.UTF_8))
+        assertEquals("", legacyDecoded.transactions.single().memoryNote)
+        assertEquals("", legacyDecoded.transactions.single().photoPaths)
+    }
+
+    private fun samplePhoto(photos: LedgerPhotos, name: String = "mem_1.jpg"): File {
+        photos.directory.mkdirs()
+        return File(photos.directory, name).also { file ->
+            // Encode independently of the Android decoder under test.
+            check(ImageIO.write(BufferedImage(6, 4, BufferedImage.TYPE_INT_RGB), "jpg", file))
+        }
+    }
+
+    private fun memoryRow(photo: File): TransactionEntity {
+        val now = 1_766_700_000_000L
+        return TransactionEntity("memory", "EXPENSE", 2850L, "food", "面馆", "现金", null, now,
+            "2025-12", now, now, memoryNote = "雨天", photoPaths = photo.name)
+    }
+
+    @Test
+    fun archiveRestoresPhotoBytesAcrossDevicesAndSkipsMergeDuplicates() = runTest {
+        val dao = db.ledgerDao()
+        val photos = LedgerPhotos(ApplicationProvider.getApplicationContext(), dao)
+        val repo = LedgerDataTransferRepository(dao, profileStore, photos)
+        val photo = samplePhoto(photos)
+        val bytes = photo.readBytes()
+        dao.upsertTransaction(memoryRow(photo))
+        val out = ByteArrayOutputStream()
+        repo.exportBackup { out }.getOrThrow()
+        val data = out.toByteArray()
+        assertTrue(repo.inspectBackup("broken.zip") { data.copyOf(data.size / 2).inputStream() }.isFailure)
+        val preview = repo.inspectBackup("backup.zip") { data.inputStream() }.getOrThrow()
+        assertEquals(1, preview.photoCount)
+        assertEquals(0, repo.applyBackup(preview, BackupRestoreMode.MERGE).getOrThrow().importedTransactions)
+        assertEquals(listOf(photo.name), photos.directory.list()!!.toList())
+        dao.clearAllLedgerData()
+        assertTrue(photo.delete())
+        repo.applyBackup(preview, BackupRestoreMode.REPLACE).getOrThrow()
+        val restored = dao.getAllTransactionsOnce().single()
+        assertNotEquals(photo.name, restored.photoPaths)
+        assertArrayEquals(bytes, File(photos.directory, restored.photoPaths).readBytes())
+        assertEquals("雨天", restored.memoryNote)
+        repo.applyBackup(preview, BackupRestoreMode.REPLACE).getOrThrow()
+        assertEquals(1, photos.directory.list()!!.size)
+        assertTrue(checkNotNull(preview.archive).delete())
+    }
+
+    @Test
+    fun interruptedRestoreRollsBackNewFilesAndKeepsExistingPhoto() = runTest {
+        val dao = db.ledgerDao()
+        val photos = LedgerPhotos(ApplicationProvider.getApplicationContext(), dao)
+        val repo = LedgerDataTransferRepository(dao, profileStore, photos)
+        val photo = samplePhoto(photos)
+        val row = memoryRow(photo)
+        dao.upsertTransaction(row)
+        val out = ByteArrayOutputStream()
+        repo.exportBackup { out }.getOrThrow()
+        val preview = repo.inspectBackup("test.zip") { out.toByteArray().inputStream() }.getOrThrow()
+        val archive = checkNotNull(preview.archive)
+        val original = photo.readBytes()
+        photo.writeBytes("other".toByteArray())
+        var reachedCommit = false
+        val result = runCatching {
+            LedgerArchive.restore(archive, photos.directory, preview.snapshot.transactions) { rows ->
+                reachedCommit = true
+                assertArrayEquals(original, File(photos.directory, rows.single().photoPaths).readBytes())
+                error("simulated database write failure")
+            }
+        }
+        assertTrue(reachedCommit)
+        assertEquals("simulated database write failure", result.exceptionOrNull()?.message)
+        assertEquals("other", photo.readText())
+        assertEquals(listOf(photo.name), photos.directory.list()!!.toList())
+        assertEquals(row, dao.getAllTransactionsOnce().single())
+        assertTrue(archive.delete())
+    }
+
+    @Test
+    fun legacyBackupWarnsAboutMissingPhotosAndExportRejectsMissingFiles() = runTest {
+        val dao = db.ledgerDao()
+        val photos = LedgerPhotos(ApplicationProvider.getApplicationContext(), dao)
+        val repo = LedgerDataTransferRepository(dao, profileStore, photos)
+        dao.upsertTransaction(memoryRow(File("missing.jpg")))
+        var opened = false
+        assertTrue(repo.exportBackup { opened = true; ByteArrayOutputStream() }.isFailure)
+        assertFalse(opened)
+        val json = repo.buildJsonBackup().getOrThrow()
+        val preview = repo.inspectBackup("old.json") { json.byteInputStream() }.getOrThrow()
+        assertEquals(1, preview.missingPhotos)
+        repo.applyBackup(preview, BackupRestoreMode.REPLACE).getOrThrow()
+        assertEquals("", dao.getAllTransactionsOnce().single().photoPaths)
+    }
+
+    @Test
+    fun photoCleanupPreservesUndoAndSharedReferences() = runTest {
+        val dao = db.ledgerDao()
+        val photos = LedgerPhotos(ApplicationProvider.getApplicationContext(), dao, backgroundScope)
+        val ledger = LedgerRepository(dao, photos)
+        val file = samplePhoto(photos)
+        val row = memoryRow(file)
+        dao.upsertTransaction(row)
+        ledger.deleteTransaction(row.id).getOrThrow()
+        assertTrue(file.exists())
+        assertTrue(ledger.restoreTransaction(row.toRecord()).getOrThrow())
+        photos.removeUnused(listOf(file.name))
+        assertTrue(file.exists())
+        dao.upsertTransaction(row.copy(id = "second"))
+        ledger.deleteTransaction(row.id).getOrThrow()
+        photos.removeUnused(listOf(file.name))
+        assertTrue(file.exists())
+        ledger.deleteTransaction("second").getOrThrow()
+        photos.removeUnused(listOf(file.name))
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun restartReclaimsInterruptedFilesWithoutRemovingLivePhotosOrNewDrafts() = runTest {
+        val dao = db.ledgerDao()
+        val photos = LedgerPhotos(ApplicationProvider.getApplicationContext(), dao, backgroundScope)
+        val live = samplePhoto(photos)
+        val orphan = samplePhoto(photos, "mem_orphan.jpg")
+        val draft = samplePhoto(photos, "mem_new.jpg")
+        val cutoff = System.currentTimeMillis() - 10_000
+        assertTrue(live.setLastModified(cutoff - 5000))
+        assertTrue(orphan.setLastModified(cutoff - 5000))
+        dao.upsertTransaction(memoryRow(live))
+        photos.recoverAfterRestart(cutoff).join()
+        assertTrue(live.exists())
+        assertTrue(draft.exists())
+        assertFalse(orphan.exists())
+    }
+
+    @Test
+    fun consentIsSingleUseAndBoundToTheConfirmedDestination() = runTest {
+        val config = MutableStateFlow(AiEchoConfig(apiKey = "test", confirmBeforeSend = true))
+        val store = object : AiEchoConfigStore {
+            override val aiConfigFlow = config
+            override suspend fun updateAiConfig(config: AiEchoConfig) { aiConfigFlow.value = config }
+        }
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val dao = db.ledgerDao()
+        val record = memoryRow(File("photo.jpg")).copy(photoPaths = "")
+        dao.upsertTransaction(record)
+        var calls = 0
+        val controller = AiEchoController(
+            backgroundScope, LedgerRepository(dao), store,
+            AiMemoryEchoService(httpPost = { _, _, _ ->
+                calls++
+                200 to """{"choices":[{"message":{"content":"{\"reply\":\"ok\"}"}}]}"""
+            }),
+            MutableSharedFlow(),
+        ) { emptyList() }
+        backgroundScope.launch { controller.aiEchoConfig.collect() }
+        controller.aiEchoConfig.first { it.isConfigured }
+        controller.requestSend(app, record.id)
+        val cancelled = checkNotNull(controller.pendingSend.value)
+        controller.cancelSend(cancelled)
+        controller.confirmSend(app, cancelled)
+        controller.requestSend(app, record.id, refresh = true)
+        val changed = checkNotNull(controller.pendingSend.value)
+        config.value = config.value.copy(baseUrl = "https://example.org/v1")
+        controller.aiEchoConfig.first { it == config.value }
+        controller.confirmSend(app, changed)
+        controller.requestSend(app, record.id, reply = "test")
+        controller.cancelSend(checkNotNull(controller.pendingSend.value))
+        assertEquals(0, calls)
+        controller.requestSend(app, record.id)
+        val confirmed = checkNotNull(controller.pendingSend.value)
+        assertEquals(0, calls)
+        controller.confirmSend(app, confirmed)
+        controller.confirmSend(app, confirmed)
+        dao.observeTransactions().first { it.single().aiReply == "ok" }
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun defaultConfigSendsEchoImmediatelyWithoutConfirmationDialog() = runTest {
+        val config = MutableStateFlow(AiEchoConfig(apiKey = "test"))
+        val store = object : AiEchoConfigStore {
+            override val aiConfigFlow = config
+            override suspend fun updateAiConfig(config: AiEchoConfig) { aiConfigFlow.value = config }
+        }
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val dao = db.ledgerDao()
+        val record = memoryRow(File("photo.jpg")).copy(photoPaths = "")
+        dao.upsertTransaction(record)
+        var calls = 0
+        val controller = AiEchoController(
+            backgroundScope, LedgerRepository(dao), store,
+            AiMemoryEchoService(httpPost = { _, _, _ ->
+                calls++
+                200 to """{"choices":[{"message":{"content":"{\"reply\":\"自动回响\"}"}}]}"""
+            }),
+            MutableSharedFlow(),
+        ) { emptyList() }
+        backgroundScope.launch { controller.aiEchoConfig.collect() }
+        controller.aiEchoConfig.first { it.isConfigured }
+        assertFalse(controller.aiEchoConfig.value.confirmBeforeSend)
+        controller.requestSend(app, record.id)
+        assertNull(controller.pendingSend.value)
+        dao.observeTransactions().first { it.single().aiReply == "自动回响" }
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun photoImportAcceptsBoundsOnlyDecodeAndRejectsInvalidInput() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val source = File(context.cacheDir, "import.jpg")
+        check(ImageIO.write(BufferedImage(2100, 1400, BufferedImage.TYPE_INT_RGB), "jpg", source))
+        val uri = Uri.fromFile(source)
+        val name = checkNotNull(MemoryPhotoStore.importFromUri(context, uri))
+        val image = checkNotNull(MemoryPhotoStore.loadImageBitmap(context, name, 1440))
+        assertEquals(1440, image.width)
+        assertEquals(960, image.height)
+        source.writeText("not an image")
+        assertNull(MemoryPhotoStore.importFromUri(context, uri))
+        MemoryPhotoStore.deletePhotos(context, listOf(name))
+        assertNull(MemoryPhotoStore.loadImageBitmap(context, name, 1440))
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun deleteDefaultAccountsHidesThemWithoutResurrectionAllowsRecreateAndGuardsLastAccount() = runTest {
+        val dispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
+        kotlinx.coroutines.Dispatchers.setMain(dispatcher)
+        val vmStore = androidx.lifecycle.ViewModelStore()
+        try {
+            val dao = db.ledgerDao()
+            val repo = LedgerRepository(dao)
+            val ext = com.example.data.LedgerExtendedRepository(dao)
+            val now = 1_766_700_000_000L
+            dao.upsertTransaction(
+                TransactionEntity("tx_cash", "EXPENSE", 2500L, "food", "煎饼", "现金", null, now, "2025-12", now, now),
+            )
+            ext.saveAccount("default_bank", "招行卡", AccountType.BANK, 100000L, "#145A4A").getOrThrow()
+            profileStore.updateLastUsedAccount("现金")
+
+            val vm = androidx.lifecycle.ViewModelProvider(
+                vmStore,
+                object : androidx.lifecycle.ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                        return com.example.ui.LedgerViewModel(
+                            repository = repo,
+                            extendedRepository = ext,
+                            userProfileStore = profileStore,
+                            dataTransferRepository = transferRepo,
+                            computationDispatcher = dispatcher,
+                        ) as T
+                    }
+                },
+            )[com.example.ui.LedgerViewModel::class.java]
+            val snackbars = MutableStateFlow<List<String>>(emptyList())
+            backgroundScope.launch { vm.dashboardState.collect() }
+            backgroundScope.launch { vm.snackbarEvents.collect { snackbars.value = snackbars.value + it } }
+
+            val initial = vm.dashboardState.first { !it.isLoading }
+            assertEquals(5, initial.accountSummaries.size)
+            assertEquals(100000L, initial.totalAssetsCents)
+            assertEquals(2500L, initial.totalDebtCents)
+            assertEquals(97500L, initial.netWorthCents)
+
+            // 1. Delete unpersisted default cash account
+            vm.deleteAccount("default_cash")
+            val afterCash = vm.dashboardState.first { s -> !s.isLoading && s.accountSummaries.size == 4 }
+            assertTrue(afterCash.accountSummaries.none { it.docId == "default_cash" })
+            assertTrue("default_cash" in profileStore.profileFlow.first().hiddenDefaultAccountIds)
+            assertNotEquals("现金", profileStore.profileFlow.first().lastUsedAccount)
+            assertEquals(0L, afterCash.totalDebtCents)
+            assertEquals(100000L, afterCash.netWorthCents)
+            assertEquals("现金", dao.getTransactionById("tx_cash")?.accountName)
+
+            // Recreating a custom account named "现金" succeeds without duplicate-name rejection
+            val hidden = profileStore.profileFlow.first().hiddenDefaultAccountIds
+            assertTrue(ext.saveAccount(null, "现金", AccountType.CASH, 5000L, "#C88A2E", hidden).isSuccess)
+            val afterRecreate = vm.dashboardState.first { s -> !s.isLoading && s.accountSummaries.size == 5 }
+            val newCash = afterRecreate.accountSummaries.first { it.name == "现金" }
+            assertNotEquals("default_cash", newCash.docId)
+            assertTrue(newCash.persisted)
+
+            // 2. Delete persisted & renamed default bank account
+            vm.deleteAccount("default_bank")
+            val afterBank = vm.dashboardState.first { s -> !s.isLoading && s.accountSummaries.size == 4 }
+            assertTrue(afterBank.accountSummaries.none { it.docId == "default_bank" || it.name == "银行卡" || it.name == "招行卡" })
+            assertTrue("default_bank" in profileStore.profileFlow.first().hiddenDefaultAccountIds)
+
+            // 3. Rapid concurrent delete down to 1 account; deleting the last remaining account is rejected
+            val toDeleteIds = afterBank.accountSummaries.drop(1).map { it.docId }
+            toDeleteIds.forEach { id -> vm.deleteAccount(id) }
+            val oneLeft = vm.dashboardState.first { s -> !s.isLoading && s.accountSummaries.size == 1 }
+            val lastId = oneLeft.accountSummaries.single().docId
+            vm.deleteAccount(lastId)
+            snackbars.first { "至少保留一个账户" in it }
+            assertEquals(1, vm.dashboardState.value.accountSummaries.size)
+
+            // 4. Clearing all local data restores all 5 starter accounts
+            vm.clearAllLocalData()
+            val resetState = vm.dashboardState.first { s -> !s.isLoading && s.accountSummaries.size == 5 }
+            assertTrue(profileStore.profileFlow.first().hiddenDefaultAccountIds.isEmpty())
+            assertEquals(5, resetState.accountSummaries.size)
+        } finally {
+            vmStore.clear()
+            kotlinx.coroutines.Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun backupRoundTripAndLegacyRestoreHandleHiddenDefaultAccounts() = runTest {
+        val dao = db.ledgerDao()
+        val now = 1_766_700_000_000L
+        profileStore.updateHiddenDefaultAccountIds(setOf("default_cash", "default_credit"))
+        profileStore.updateLastUsedAccount("现金")
+
+        val json = transferRepo.buildJsonBackup().getOrThrow()
+        val decoded = LedgerBackupCodec.decodeJson(json.toByteArray(Charsets.UTF_8))
+        assertEquals(listOf("default_cash", "default_credit"), decoded.hiddenDefaultAccountIds)
+
+        // REPLACE restores hiddenDefaultAccountIds and falls back lastUsedAccount
+        profileStore.updateHiddenDefaultAccountIds(emptySet())
+        transferRepo.applyJsonBackup(decoded, BackupRestoreMode.REPLACE).getOrThrow()
+        assertEquals(setOf("default_cash", "default_credit"), profileStore.profileFlow.first().hiddenDefaultAccountIds)
+        assertNotEquals("现金", profileStore.profileFlow.first().lastUsedAccount)
+
+        // MERGE unhides a default account if the imported backup contains its persisted row
+        val mergeSnap = LedgerBackupSnapshot(
+            accounts = listOf(AccountEntity("default_cash", "现金", AccountType.CASH.name, 2000L, "#C88A2E", now, now)),
+        )
+        transferRepo.applyJsonBackup(mergeSnap, BackupRestoreMode.MERGE).getOrThrow()
+        assertEquals(setOf("default_credit"), profileStore.profileFlow.first().hiddenDefaultAccountIds)
+
+        // Legacy backup without hiddenDefaultAccountIds loads cleanly and restores all defaults on REPLACE
+        val legacyJson = """{"app":"QingLedger","schemaVersion":1,"exportedAtMillis":$now,"transactions":[]}"""
+        val legacyDecoded = LedgerBackupCodec.decodeJson(legacyJson.toByteArray(Charsets.UTF_8))
+        assertTrue(legacyDecoded.hiddenDefaultAccountIds.isEmpty())
+        transferRepo.applyJsonBackup(legacyDecoded, BackupRestoreMode.REPLACE).getOrThrow()
+        assertTrue(profileStore.profileFlow.first().hiddenDefaultAccountIds.isEmpty())
+    }
+
+    @Test
+    fun fetchAiModelsCachesForcesRefreshAndIgnoresStaleProviderResponses() = runTest {
+        val dao = db.ledgerDao()
+        val store = object : AiEchoConfigStore {
+            override val aiConfigFlow = MutableStateFlow(AiEchoConfig())
+            override suspend fun updateAiConfig(config: AiEchoConfig) { aiConfigFlow.value = config }
+        }
+        val firstGate = kotlinx.coroutines.CompletableDeferred<Pair<Int, String>>()
+        val calls = mutableListOf<String>()
+        val controller = AiEchoController(
+            backgroundScope,
+            LedgerRepository(dao),
+            store,
+            AiMemoryEchoService(
+                httpGet = { url, _ ->
+                    calls.add(url)
+                    if (url.contains("deepseek.com")) {
+                        firstGate.await()
+                    } else {
+                        200 to """{"models":[{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]}]}"""
+                    }
+                },
+            ),
+            MutableSharedFlow(),
+        ) { emptyList() }
+        val deepseek = AiEchoConfig(provider = com.example.data.local.AiEchoProvider.DEEPSEEK, apiKey = "sk-test-1234")
+        val gemini = AiEchoConfig(provider = com.example.data.local.AiEchoProvider.GEMINI, apiKey = "gm-test-1234")
+
+        controller.fetchAiModels(deepseek)
+        controller.fetchAiModels(gemini)
+        controller.aiEchoUiState.first { !it.isFetchingModels && it.availableModels == listOf("gemini-2.5-flash") }
+        // Completing the stale DeepSeek call must not overwrite Gemini's model list
+        firstGate.complete(200 to """{"data":[{"id":"deepseek-flash"}]}""")
+        kotlinx.coroutines.yield()
+        assertEquals(listOf("gemini-2.5-flash"), controller.aiEchoUiState.value.availableModels)
+        assertEquals(gemini.modelFetchKey(), controller.aiEchoUiState.value.modelsForKey)
+
+        // Cache hit avoids a duplicate HTTP GET
+        val callsAfterGemini = calls.size
+        controller.fetchAiModels(gemini, force = false)
+        assertEquals(callsAfterGemini, calls.size)
+
+        // Force refresh triggers a new HTTP GET
+        controller.fetchAiModels(gemini, force = true)
+        controller.aiEchoUiState.first { !it.isFetchingModels && calls.size == callsAfterGemini + 1 }
+        assertEquals(callsAfterGemini + 1, calls.size)
+    }
+
+    @Test
+    fun saveProviderProfileAutoActivatesFirstReadyAndDoesNotClobberExistingActive() = runTest {
+        val dao = db.ledgerDao()
+        val state = MutableStateFlow(AiEchoConfig())
+        val store = object : AiEchoConfigStore {
+            override val aiConfigFlow = state
+            override suspend fun updateAiConfig(config: AiEchoConfig) { state.value = config }
+            override suspend fun saveProviderProfile(profile: com.example.data.local.AiProviderProfile, activate: Boolean) {
+                val cur = state.value
+                val map = cur.providerProfiles + (profile.provider to profile)
+                val shouldActivate = activate || profile.provider == cur.provider || (!cur.isConfigured && profile.isReady)
+                state.value = if (shouldActivate) {
+                    profile.toAiEchoConfig(cur.enabled, cur.confirmBeforeSend).copy(providerProfiles = map)
+                } else {
+                    cur.copy(providerProfiles = map)
+                }
+            }
+            override suspend fun setActiveProvider(provider: com.example.data.local.AiEchoProvider) {
+                val cur = state.value
+                val next = cur.profileFor(provider)
+                state.value = next.toAiEchoConfig(cur.enabled, cur.confirmBeforeSend).copy(providerProfiles = cur.providerProfiles)
+            }
+        }
+        val controller = AiEchoController(backgroundScope, LedgerRepository(dao), store, AiMemoryEchoService(), MutableSharedFlow()) { emptyList() }
+        backgroundScope.launch { controller.aiEchoConfig.collect() }
+        val deepseek = com.example.data.local.AiProviderProfile(
+            provider = com.example.data.local.AiEchoProvider.DEEPSEEK,
+            apiKey = "ds-12345678",
+        )
+        val gemini = com.example.data.local.AiProviderProfile(
+            provider = com.example.data.local.AiEchoProvider.GEMINI,
+            apiKey = "gm-12345678",
+        )
+        controller.saveProviderProfile(deepseek)
+        controller.aiEchoConfig.first { it.provider == com.example.data.local.AiEchoProvider.DEEPSEEK && it.apiKey == "ds-12345678" }
+        controller.saveProviderProfile(gemini)
+        val afterGemini = controller.aiEchoConfig.first {
+            it.profileFor(com.example.data.local.AiEchoProvider.GEMINI).apiKey == "gm-12345678"
+        }
+        assertEquals(com.example.data.local.AiEchoProvider.DEEPSEEK, afterGemini.provider)
+        assertEquals("gm-12345678", afterGemini.profileFor(com.example.data.local.AiEchoProvider.GEMINI).apiKey)
+        controller.activateProvider(com.example.data.local.AiEchoProvider.GEMINI)
+        controller.aiEchoConfig.first { it.provider == com.example.data.local.AiEchoProvider.GEMINI && it.apiKey == "gm-12345678" }
     }
 }
